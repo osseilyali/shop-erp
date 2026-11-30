@@ -17,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-11-26 · 19';
+const APP_VERSION = '2026-11-30 · 20';
 const COLS = ['config','members','products','customers','suppliers','purchases','adjustments','sales','payments','expenses','accounts','transfers','equity','cashcounts','rates','debts','supdebts'];
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 // Older records only say how they were paid; this maps them to the matching account.
@@ -117,12 +117,12 @@ const S = {
   cacheLoaded:false, slow:false, online:navigator.onLine, unsynced:false, listenErr:'', installEvt:null, updateReady:false,
   settings:{}, members:{}, products:{}, customers:{}, suppliers:{}, purchases:{}, adjustments:{}, sales:{}, payments:{}, expenses:{}, accounts:{}, transfers:{}, equity:{}, cashcounts:{}, rates:{}, debts:{}, supdebts:{}
 };
-const freshCart = () => ({items:[], customerId:'', walkin:'', discount:'', paid:'', paidTouched:false, method:'Cash', accountId:'', date:todayStr(), note:'', q:''});
+const freshCart = () => ({items:[], customerId:'', walkin:'', discount:'', paid:'', paidTouched:false, method:'Cash', accountId:'', date:todayStr(), note:'', q:'', deliverLater:false});
 const UI = {
   view:'home', busy:false,
   cart: freshCart(), cartFiles: [], attaching: 0,
   stockQ:'', stockCat:'', stockLow:false, stockHidden:false,
-  salesQ:'', salesMonth: todayStr().slice(0,7),
+  salesQ:'', salesMonth: todayStr().slice(0,7), salesDeliver:false,
   purchQ:'', purchStatus:'',
   custQ:'', supQ:'',
   expMonth: todayStr().slice(0,7), exp:{date:todayStr(), category:'Rent', amount:'', method:'Cash', accountId:'', note:''}, accSetup:null, rateQuick:'', rateCheck:null, confirmExp:'',
@@ -164,7 +164,12 @@ function derive(){
     const items = s.items.map(i => ({productId:i.productId, name:i.name, brand:i.brand, sku:i.sku, qty:+i.qty || 0, price:+i.price || 0, cost:+i.cost || 0, special: !!i.special, costAcc: i.costAcc || ''}));
     const subtotal = sum(items, i => i.qty * i.price), discount = +s.discount || 0, total = subtotal - discount;
     const paid = +s.paid || 0;
-    sales.push({...s, id, series: (s.series || 'A'), items, subtotal, discount, total, cogs: sum(items, i => i.qty * i.cost), paid, balance: total - paid, void: !!s.void});
+    // Deliver later: the goods stay in the shop, kept for the customer, until deliveries record them leaving (line index -> quantity).
+    const later = !!s.deliverLater;
+    const dlv = later ? Object.entries(s.deliveries || {}).filter(([, d]) => d && !d.void && d.items && d.date).map(([did, d]) => ({...d, id: did})).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.at || '').localeCompare(String(b.at || ''))) : [];
+    items.forEach((it, k) => { it.delivered = later ? Math.min(it.qty, r3(sum(dlv, d => +d.items[k] || 0))) : it.qty; it.pending = r3(it.qty - it.delivered); });
+    const pending = later ? r3(sum(items, i => i.pending)) : 0;
+    sales.push({...s, id, series: (s.series || 'A'), items, subtotal, discount, total, cogs: sum(items, i => i.qty * i.cost), paid, balance: total - paid, void: !!s.void, deliverLater: later, dlv, pending});
   }
   for (const [id, e] of Object.entries(S.expenses)) if (e && e.amount != null && e.date) expenses.push({...e, id, amount: +e.amount || 0, void: !!e.void});
   for (const [id, p] of Object.entries(S.payments)) if (p && p.amount != null && p.date) payments.push({...p, id, amount: +p.amount || 0, void: !!p.void});
@@ -174,7 +179,7 @@ function derive(){
   payments.sort((a, b) => desc(a, b) || String(b.at || '').localeCompare(String(a.at || '')));
 
   const prod = {};
-  const P = id => prod[id] || (prod[id] = {stock:0, costQty:0, costSum:0, transit:0, moves:0, sold:0});
+  const P = id => prod[id] || (prod[id] = {stock:0, costQty:0, costSum:0, transit:0, moves:0, sold:0, reserved:0});
   Object.keys(S.products).forEach(P);
   const pc = {};
   for (const [id, p] of Object.entries(S.purchases)){
@@ -195,13 +200,14 @@ function derive(){
   for (const s of sales){
     maxNoBy[s.series] = Math.max(maxNoBy[s.series] || 0, +s.no || 0);
     if (s.void) continue;
-    for (const i of s.items){ if (!i.productId) continue; const x = P(i.productId); if (!i.special) x.stock -= i.qty; x.sold += i.qty; x.moves++; }
+    for (const i of s.items){ if (!i.productId) continue; const x = P(i.productId); if (!i.special){ x.stock -= i.delivered; x.reserved += i.pending; } x.sold += i.qty; x.moves++; }
   }
   let stockValue = 0;
   for (const [id, x] of Object.entries(prod)){
-    x.stock = r3(x.stock);
+    // stock = what is physically in the shop; reserved = sold but not yet delivered; avail = what can still be sold.
+    x.stock = r3(x.stock); x.reserved = r3(x.reserved); x.avail = r3(x.stock - x.reserved);
     x.avg = x.costQty > 0 ? x.costSum / x.costQty : (+(S.products[id] && S.products[id].cost) || 0);
-    if (x.stock > 0 && S.products[id] && !S.products[id].special) stockValue += x.stock * x.avg;
+    if (x.avail > 0 && S.products[id] && !S.products[id].special) stockValue += x.avail * x.avg;
   }
   let transitValue = 0, transitCount = 0;
   for (const [id, p] of Object.entries(S.purchases)) if (p.status !== 'received'){ transitValue += pc[id].landed; transitCount++; }
@@ -357,7 +363,7 @@ function supplierPayData(pay){
 }
 const qtyU = (q, unit) => `${qtyFmt(q)} ${esc(unit && unit !== 'piece' ? unit : 'pcs')}`;
 function allCats(){ const s = new Set(DEFAULT_CATS); Object.values(S.products).forEach(p => { if (p.category) s.add(p.category); }); return [...s]; }
-function isLow(id){ const p = S.products[id], x = D.prod[id]; if (!p || !x || p.active === false || p.special) return false; const min = +p.min || 0; return min > 0 ? x.stock <= min : (x.moves > 0 && x.stock <= 0); }
+function isLow(id){ const p = S.products[id], x = D.prod[id]; if (!p || !x || p.active === false || p.special) return false; const min = +p.min || 0; return min > 0 ? x.avail <= min : (x.moves > 0 && x.avail <= 0); }
 const sortedBy = (obj, key = 'name') => Object.entries(obj).sort((a, b) => String(a[1][key] || '').localeCompare(String(b[1][key] || '')));
 const loading = () => !S.cacheLoaded;
 function emptyBox(title, text, action = ''){
@@ -733,7 +739,7 @@ VIEWS.home = function(){
     {done: D.sales.length > 0, t:'Record your first sale', s:'Cash or on credit', act:'href="#sell"'}
   ];
   const showSteps = !loading() && steps.some(s => !s.done);
-  const low = Object.keys(S.products).filter(isLow).sort((a, b) => (D.prod[a].stock - D.prod[b].stock));
+  const low = Object.keys(S.products).filter(isLow).sort((a, b) => (D.prod[a].avail - D.prod[b].avail));
   const recent = D.sales.slice(0, 8);
   const transit = Object.entries(S.purchases).filter(([, p]) => p.status !== 'received').sort((a, b) => String(a[1].date).localeCompare(String(b[1].date)));
   return header(`Dashboard · ${fdate(t)}`, shopName(), `<a class="btn" href="#purchases">${ic('truck')}Purchase</a><a class="btn primary" href="#sell">${ic('plus')}New sale</a>`) +
@@ -755,8 +761,10 @@ VIEWS.home = function(){
     <div class="stack">
       ${S.isOwner && hasAccounts() ? `<section class="panel"><div class="panel-h"><h2>Money</h2><a class="btn sm" href="#money">Accounts</a></div><div class="list">${accList().map(([id, a]) => `<button type="button" class="li" data-act="openAccount" data-id="${id}"><span class="nm"><b>${esc(a.name)}</b><span class="sub">${esc(ACC_TYPES[a.type] || '')}</span></span><span class="amt${D.acc[id].bal < 0 ? ' errline' : ''}">${esc(fmtAcc(D.acc[id].bal, a.currency))}</span></button>`).join('')}</div></section>` : ''}
       ${S.isOwner && !hasAccounts() && !loading() ? `<section class="panel"><div class="panel-h"><h2>Money accounts</h2><a class="btn sm primary" href="#money">Set up</a></div><div class="panel-b"><p class="sub">Track the cash box, Orange Money, MTN MoMo, the bank, the home safe and dollars.</p></div></section>` : ''}
+      ${(() => { const wait = D.sales.filter(x => !x.void && x.pending > 0); if (!wait.length) return '';
+        return `<section class="panel"><div class="panel-h"><h2>Waiting for delivery</h2><span class="pill warn">${wait.length} invoice${wait.length === 1 ? '' : 's'}</span></div><div class="list">${wait.slice(0, 8).map(x => `<button type="button" class="li" data-act="openSale" data-id="${x.id}"><span class="nm"><b>${esc(custName(x))}</b><span class="sub">${invNoS(x)} · sold ${fdateShort(x.date)} · ${esc(x.items.filter(i => i.pending > 0).map(i => `${i.name} × ${qtyFmt(i.pending)}`).join(', ').slice(0, 60))}</span></span><span class="amt">${qtyFmt(x.pending)}<br><span class="sub">to deliver</span></span></button>`).join('')}</div>${wait.length > 8 ? `<div class="panel-h" style="border-top:1px solid var(--line);border-bottom:0"><span class="sub">${wait.length - 8} more</span><button type="button" class="btn ghost sm" data-act="goDeliver">See all</button></div>` : ''}</section>`; })()}
       <section class="panel"><div class="panel-h"><h2>Low stock</h2>${low.length ? `<span class="pill warn">${low.length} to reorder</span>` : ''}</div>
-        ${low.length ? `<div class="list">${low.slice(0, 8).map(id => { const p = S.products[id], x = D.prod[id]; return `<button type="button" class="li" data-act="openProduct" data-id="${id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${esc(p.category || '')}${+p.min ? ` · reorder at ${qtyFmt(p.min)}` : ''}${x.transit ? ` · ${qtyFmt(x.transit)} on the way` : ''}</span></span><span class="amt"><span class="pill ${x.stock <= 0 ? 'bad' : 'warn'}">${qtyU(x.stock, p.unit)}</span></span></button>`; }).join('')}</div>` : emptyBox('Nothing running low', 'Set a reorder level on a product to get warned here.')}
+        ${low.length ? `<div class="list">${low.slice(0, 8).map(id => { const p = S.products[id], x = D.prod[id]; return `<button type="button" class="li" data-act="openProduct" data-id="${id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${esc(p.category || '')}${+p.min ? ` · reorder at ${qtyFmt(p.min)}` : ''}${x.transit ? ` · ${qtyFmt(x.transit)} on the way` : ''}</span></span><span class="amt"><span class="pill ${x.avail <= 0 ? 'bad' : 'warn'}">${qtyU(x.avail, p.unit)}</span></span></button>`; }).join('')}</div>` : emptyBox('Nothing running low', 'Set a reorder level on a product to get warned here.')}
       </section>
       ${transit.length ? `<section class="panel"><div class="panel-h"><h2>Imports on the way</h2></div><div class="list">${transit.slice(0, 6).map(([id, p]) => `<button type="button" class="li" data-act="openPurchase" data-id="${id}"><span class="nm"><b>${esc(p.ref || 'Import')}</b><span class="sub">${esc((S.suppliers[p.supplierId] || {}).name || 'No supplier')} · ordered ${fdate(p.date)}</span></span><span class="amt">${money(D.pc[id].landed)}<br><span class="sub">GNF landed</span></span></button>`).join('')}</div></section>` : ''}
     </div>
@@ -770,7 +778,7 @@ function salePill(s){
   return `<span class="pill bad">Unpaid</span>`;
 }
 function saleLi(s){
-  return `<button type="button" class="li" data-act="openSale" data-id="${s.id}"><span class="nm"><b>${esc(custName(s))}</b><span class="sub"><span class="mono">${invNoS(s)}</span> · ${fdateShort(s.date)} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}</span></span><span class="amt">${money(s.total)}<br>${salePill(s)}</span></button>`;
+  return `<button type="button" class="li" data-act="openSale" data-id="${s.id}"><span class="nm"><b>${esc(custName(s))}</b><span class="sub"><span class="mono">${invNoS(s)}</span> · ${fdateShort(s.date)} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}</span></span><span class="amt">${money(s.total)}<br>${salePill(s)}${!s.void && s.pending > 0 ? ' <span class="pill warn">To deliver</span>' : ''}</span></button>`;
 }
 
 VIEWS.sell = function(){
@@ -789,7 +797,7 @@ VIEWS.sell = function(){
 
   const picker = `<section class="panel">
     <div class="panel-h"><div class="search">${ic('search')}<input id="sell-q" class="inp" type="search" placeholder="Search by name, code or brand" value="${esc(c.q)}" data-bind="cart.q" data-rr autocomplete="off" aria-label="Search products"></div><button type="button" class="btn sm" data-act="newProduct">${ic('plus')}Product</button></div>
-    ${shown.length ? `<div class="list">${shown.map(([id, p]) => { const x = D.prod[id] || {stock:0}; const inCart = c.items.find(i => i.productId === id); return `<button type="button" class="li pitem" data-act="cartAdd" data-id="${id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${esc([p.sku, p.brand, p.category].filter(Boolean).join(' · ')) || '&nbsp;'}</span></span>${inCart ? `<span class="pill accent">× ${esc(inCart.qty)}</span>` : ''}${p.special ? '<span class="pst">Special order</span><span class="pp"></span>' : `<span class="pst ${x.stock <= 0 ? 'neg' : ''}">${qtyU(x.stock, p.unit)}</span><span class="pp">${money(p.price)}</span>`}</button>`; }).join('')}</div>${list.length > 40 ? `<p class="sub" style="padding:10px 14px">Showing 40 of ${list.length}. Keep typing to narrow the list.</p>` : ''}`
+    ${shown.length ? `<div class="list">${shown.map(([id, p]) => { const x = D.prod[id] || {stock:0}; const inCart = c.items.find(i => i.productId === id); return `<button type="button" class="li pitem" data-act="cartAdd" data-id="${id}"><span class="nm"><b>${esc(p.name)}</b><span class="sub">${esc([p.sku, p.brand, p.category].filter(Boolean).join(' · ')) || '&nbsp;'}</span></span>${inCart ? `<span class="pill accent">× ${esc(inCart.qty)}</span>` : ''}${p.special ? '<span class="pst">Special order</span><span class="pp"></span>' : `<span class="pst ${(x.avail ?? x.stock) <= 0 ? 'neg' : ''}">${qtyU(x.avail ?? x.stock, p.unit)}${x.reserved ? `<small>+${qtyFmt(x.reserved)} kept</small>` : ''}</span><span class="pp">${money(p.price)}</span>`}</button>`; }).join('')}</div>${list.length > 40 ? `<p class="sub" style="padding:10px 14px">Showing 40 of ${list.length}. Keep typing to narrow the list.</p>` : ''}`
       : (all.length ? `<div class="empty"><strong>No match</strong><span>Nothing matches “${esc(c.q)}”.</span></div>` : emptyBox('No products yet', 'Add the items you sell, with the quantity you have now.', `<button type="button" class="btn primary sm" data-act="newProduct">${ic('plus')}Add product</button>`))}
   </section>`;
 
@@ -807,11 +815,11 @@ VIEWS.sell = function(){
       ${cn > 0 && pn > 0 ? `<p class="${prof < 0 ? 'errline' : 'sub'}">${prof < 0 ? 'Loss' : 'Profit'} on this line: <b>${money(Math.abs(prof))} GNF</b></p>` : `<p class="sub">Type what you paid, so the profit is right.</p>`}
     </div>`;
     }
-    const short1 = qn > x.stock, below = pn > 0 && x.avg > 0 && pn < x.avg;
+    const av = x.avail ?? x.stock, short1 = qn > av, below = pn > 0 && x.avg > 0 && pn < x.avg;
     return `<div class="cline">
-      <div class="cl-top"><div class="nm"><b>${esc(p.name)}</b><span class="sub">${itemDetail(it) ? esc(itemDetail(it)) + ' · ' : ''}${qtyU(x.stock, p.unit)} in stock${x.avg ? ` · cost ${money(x.avg)}` : ''}</span></div><button type="button" class="btn ghost sm iconbtn" data-act="cartRemove" data-i="${i}" aria-label="Remove ${esc(p.name)}">${ic('x')}</button></div>
+      <div class="cl-top"><div class="nm"><b>${esc(p.name)}</b><span class="sub">${itemDetail(it) ? esc(itemDetail(it)) + ' · ' : ''}${qtyU(av, p.unit)} ${x.reserved ? `available (${qtyFmt(x.reserved)} kept for customers)` : 'in stock'}${x.avg ? ` · cost ${money(x.avg)}` : ''}</span></div><button type="button" class="btn ghost sm iconbtn" data-act="cartRemove" data-i="${i}" aria-label="Remove ${esc(p.name)}">${ic('x')}</button></div>
       <div class="cl-bot"><input id="cq-${i}" class="inp n qty" inputmode="decimal" value="${esc(it.qty)}" data-bind="cart.items.${i}.qty" data-rr data-sa aria-label="Quantity"><span class="x">×</span><input id="cp-${i}" class="inp n pr" inputmode="decimal" value="${esc(it.price)}" data-bind="cart.items.${i}.price" data-rr data-sa aria-label="Unit price in GNF" placeholder="Price"><span class="cl-total">${money(qn * pn)}</span></div>
-      ${short1 ? `<p class="warnline">Only ${qtyU(x.stock, p.unit)} recorded in stock.</p>` : ''}${below ? `<p class="warnline">Below average cost of ${money(x.avg)} GNF.</p>` : ''}
+      ${short1 ? `<p class="warnline">Only ${qtyU(av, p.unit)} ${x.reserved ? 'available' : 'recorded in stock'}.${c.deliverLater ? ' You can still record it; buy more before you deliver.' : ''}</p>` : ''}${below ? `<p class="warnline">Below average cost of ${money(x.avg)} GNF.</p>` : ''}
     </div>`;
   }).join('');
 
@@ -841,6 +849,8 @@ VIEWS.sell = function(){
         : `<p class="sub">Nothing is received now, so no account changes.</p>`) : ''}
       ${credit > 0.5 ? `<div class="banner" style="padding:9px 12px"><div><b>${money(credit)} GNF on credit</b><span class="sub">${cust ? `Added to what ${esc(cust.name)} owes.` : 'Choose a customer so the balance is tracked.'}</span></div></div>` : ''}
       ${credit < -0.5 ? `<p class="errline">Amount paid is more than the total.</p>` : ''}
+      <div class="field"><span class="lbl">Delivery</span><div class="chips" role="group" aria-label="Delivery"><button type="button" class="chip" data-act="cartDeliver" data-v="now" aria-pressed="${!c.deliverLater}">Customer takes it now</button><button type="button" class="chip" data-act="cartDeliver" data-v="later" aria-pressed="${!!c.deliverLater}">Deliver later</button></div>
+        ${c.deliverLater ? `<span class="hint">The goods stay in stock, kept for ${cust ? esc(cust.name) : 'this customer'}, until you record the delivery from the invoice. You can deliver in several parts.</span>` : ''}</div>
       <div class="field"><span class="lbl">Documents <span class="hint">(optional)</span></span>
         ${UI.cartFiles.length ? `<div class="docs">${UI.cartFiles.map((f, i) => `<span class="doc">${ic(f.type === 'application/pdf' ? 'file' : 'image')}<span class="doc-n">${esc(f.name)}</span><span class="doc-s">${fileSize(f.size)}</span><button type="button" class="doc-x" data-act="cartFileRemove" data-i="${i}" aria-label="Remove ${esc(f.name)}">${ic('x')}</button></span>`).join('')}</div>` : ''}
         <span class="inline">${fileInput('sell-file', 'cart')}${savingFiles() || '<span class="hint">Market receipt, the client’s list… kept with the sale.</span>'}</span></div>
@@ -855,12 +865,15 @@ VIEWS.sell = function(){
 VIEWS.sales = function(){
   const months = [...new Set([todayStr().slice(0, 7), ...D.sales.map(s => s.date.slice(0, 7))])].sort().reverse();
   const q = UI.salesQ.trim().toLowerCase();
-  const list = D.sales.filter(s => (UI.salesMonth === 'all' || s.date.slice(0, 7) === UI.salesMonth) && (!q || `${invNoS(s)} ${custName(s)} ${s.items.map(i => i.name).join(' ')}`.toLowerCase().includes(q)));
+  const toDeliver = D.sales.filter(s => !s.void && s.pending > 0);
+  if (UI.salesDeliver && !toDeliver.length) UI.salesDeliver = false;
+  const list = D.sales.filter(s => UI.salesDeliver ? !s.void && s.pending > 0 : (UI.salesMonth === 'all' || s.date.slice(0, 7) === UI.salesMonth) && (!q || `${invNoS(s)} ${custName(s)} ${s.items.map(i => i.name).join(' ')}`.toLowerCase().includes(q)));
   const live = list.filter(s => !s.void);
   const total = sum(live, s => s.total), atSale = sum(live, s => s.paid), left = sum(live, s => D.invRemain[s.id] || 0);
   return header('Sales & invoices', 'Sales', `<a class="btn primary" href="#sell">${ic('plus')}New sale</a>`) +
   `<div class="toolbar"><div class="search">${ic('search')}<input id="sales-q" class="inp" type="search" placeholder="Invoice no., customer or product" value="${esc(UI.salesQ)}" data-bind="salesQ" data-rr aria-label="Search sales"></div>
-   <select id="sales-m" class="inp" data-bind="salesMonth" data-rr aria-label="Month">${opt('all', 'All months', UI.salesMonth === 'all')}${months.map(k => opt(k, mlabel(k), k === UI.salesMonth)).join('')}</select></div>
+   <select id="sales-m" class="inp" data-bind="salesMonth" data-rr aria-label="Month">${opt('all', 'All months', UI.salesMonth === 'all')}${months.map(k => opt(k, mlabel(k), k === UI.salesMonth)).join('')}</select>
+   ${toDeliver.length ? `<button type="button" class="chip" data-act="salesDeliver" aria-pressed="${!!UI.salesDeliver}">To deliver (${toDeliver.length})</button>` : ''}</div>
   <section class="tiles">
     ${tileRaw('Invoices', String(live.length), list.length - live.length ? `${list.length - live.length} voided` : (UI.salesMonth === 'all' ? 'all months' : mlabel(UI.salesMonth)))}
     ${tile('Sold', total, 'after discounts')}
@@ -868,7 +881,7 @@ VIEWS.sales = function(){
     ${tile('Still unpaid', left, 'on these invoices', '#customers', left > 0.5 ? 'neg' : '')}
   </section>
   <section class="panel">${list.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="hide-sm">Items</th><th class="hide-sm">Received in</th><th class="n">Total</th><th>Status</th></tr></thead><tbody>
-    ${list.map(s => `<tr tabindex="0" class="click${s.void ? ' void' : ''}" data-act="openSale" data-id="${s.id}"><td class="mono">${invNoS(s)}</td><td>${fdateShort(s.date)}</td><td>${esc(custName(s))}</td><td class="hide-sm"><span class="sub">${esc(s.items.map(i => `${qtyFmt(i.qty)}× ${i.name}`).join(', ').slice(0, 70))}</span></td><td class="hide-sm">${s.paid ? esc(saleAccId(s) ? accName(saleAccId(s)) : (s.method || '—')) : '<span class="sub">On credit</span>'}</td><td class="n">${money(s.total)}</td><td>${salePill(s)}</td></tr>`).join('')}
+    ${list.map(s => `<tr tabindex="0" class="click${s.void ? ' void' : ''}" data-act="openSale" data-id="${s.id}"><td class="mono">${invNoS(s)}</td><td>${fdateShort(s.date)}</td><td>${esc(custName(s))}</td><td class="hide-sm"><span class="sub">${esc(s.items.map(i => `${qtyFmt(i.qty)}× ${i.name}`).join(', ').slice(0, 70))}</span></td><td class="hide-sm">${s.paid ? esc(saleAccId(s) ? accName(saleAccId(s)) : (s.method || '—')) : '<span class="sub">On credit</span>'}</td><td class="n">${money(s.total)}</td><td>${salePill(s)}${!s.void && s.pending > 0 ? ' <span class="pill warn">To deliver</span>' : ''}</td></tr>`).join('')}
   </tbody></table></div>` : emptyBox('No sales here', UI.salesMonth === 'all' ? 'Record a sale to see it here.' : `No sales in ${mlabel(UI.salesMonth)}${q ? ' match your search' : ''}.`)}</section>`;
 };
 
@@ -879,9 +892,11 @@ VIEWS.stock = function(){
   rows = rows.filter(([, p]) => (!UI.stockCat || (p.category || '') === UI.stockCat) && toks.every(t => `${p.name} ${p.sku || ''} ${p.brand || ''}`.toLowerCase().includes(t)));
   if (UI.stockLow) rows = rows.filter(([id]) => isLow(id));
   rows.sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
-  const stk = ([id, p]) => p.special ? 0 : Math.max(0, (D.prod[id] || {}).stock || 0);
+  // Value counts only what can still be sold: goods kept for customers are already sold and costed.
+  const stk = ([id, p]) => p.special ? 0 : Math.max(0, (D.prod[id] || {}).avail ?? (D.prod[id] || {}).stock ?? 0);
   const val = sum(rows, r => stk(r) * ((D.prod[r[0]] || {}).avg || 0));
-  const units = sum(rows, stk);
+  const units = sum(rows, ([id, p]) => p.special ? 0 : Math.max(0, (D.prod[id] || {}).stock || 0));
+  const kept = sum(rows, ([id, p]) => p.special ? 0 : (D.prod[id] || {}).reserved || 0);
   const lowN = Object.keys(S.products).filter(isLow).length;
   return header('Goods', 'Stock', `<button type="button" class="btn" data-act="adjustStock">${ic('adjust')}Adjust stock</button><button type="button" class="btn primary" data-act="newProduct">${ic('plus')}Add product</button>`) +
   `<div class="toolbar"><div class="search">${ic('search')}<input id="stock-q" class="inp" type="search" placeholder="Search products" value="${esc(UI.stockQ)}" data-bind="stockQ" data-rr aria-label="Search products"></div>
@@ -890,14 +905,14 @@ VIEWS.stock = function(){
   <section class="tiles">
     ${tile('Value at cost', val, `${rows.length} product${rows.length === 1 ? '' : 's'} shown`)}
     ${tile('Potential sales value', sum(rows, r => stk(r) * (+r[1].price || 0)), 'at current sale prices')}
-    ${tileRaw('Units in stock', qtyFmt(units), 'all units added together')}
+    ${tileRaw('Units in stock', qtyFmt(units), kept ? `${qtyFmt(kept)} of them sold, waiting for delivery` : 'all units added together')}
     ${tile('On the way', sum(rows, ([id]) => ((D.prod[id] || {}).transit || 0) * ((D.prod[id] || {}).avg || 0)), 'imports not yet received, at cost')}
   </section>
   <section class="panel">${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Product</th><th class="hide-sm">Category</th><th class="n">In stock</th><th class="n hide-sm">Avg cost</th><th class="n">Sale price</th><th class="n">Margin</th><th class="n hide-sm">Value</th></tr></thead><tbody>
     ${rows.map(([id, p]) => { const x = D.prod[id] || {stock:0, avg:0, transit:0};
       if (p.special) return `<tr tabindex="0" class="click" data-act="openProduct" data-id="${id}"><td><b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">Hidden</span>' : ''}<span class="sub">${esc([p.sku, p.brand].filter(Boolean).join(' · ')) || 'Price and cost typed at each sale'}</span></td><td class="hide-sm">${esc(p.category || '')}</td><td class="n"><span class="pill accent">Special order</span></td><td class="n hide-sm">—</td><td class="n">—</td><td class="n">—</td><td class="n hide-sm">—</td></tr>`;
       const mg = (+p.price > 0 && x.avg > 0) ? (p.price - x.avg) / p.price : null; const low = isLow(id);
-      return `<tr tabindex="0" class="click" data-act="openProduct" data-id="${id}"><td><b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">Hidden</span>' : ''}<span class="sub">${esc([p.sku, p.brand].filter(Boolean).join(' · '))}${x.transit ? ` · ${qtyFmt(x.transit)} on the way` : ''}</span></td><td class="hide-sm">${esc(p.category || '')}</td><td class="n">${low ? `<span class="pill ${x.stock <= 0 ? 'bad' : 'warn'}">${qtyU(x.stock, p.unit)}</span>` : qtyU(x.stock, p.unit)}</td><td class="n hide-sm">${x.avg ? money(x.avg) : '—'}</td><td class="n">${+p.price ? money(p.price) : '—'}</td><td class="n">${mg == null ? '—' : `<span class="${mg < 0 ? 'errline' : ''}">${pct(mg)}</span>`}</td><td class="n hide-sm">${money(Math.max(0, x.stock) * x.avg)}</td></tr>`; }).join('')}
+      return `<tr tabindex="0" class="click" data-act="openProduct" data-id="${id}"><td><b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill">Hidden</span>' : ''}<span class="sub">${esc([p.sku, p.brand].filter(Boolean).join(' · '))}${x.transit ? ` · ${qtyFmt(x.transit)} on the way` : ''}</span></td><td class="hide-sm">${esc(p.category || '')}</td><td class="n">${low ? `<span class="pill ${x.avail <= 0 ? 'bad' : 'warn'}">${qtyU(x.stock, p.unit)}</span>` : qtyU(x.stock, p.unit)}${x.reserved ? `<span class="sub">${qtyFmt(x.reserved)} kept · ${qtyFmt(x.avail)} free</span>` : ''}</td><td class="n hide-sm">${x.avg ? money(x.avg) : '—'}</td><td class="n">${+p.price ? money(p.price) : '—'}</td><td class="n">${mg == null ? '—' : `<span class="${mg < 0 ? 'errline' : ''}">${pct(mg)}</span>`}</td><td class="n hide-sm">${money(Math.max(0, x.avail) * x.avg)}</td></tr>`; }).join('')}
   </tbody></table></div>` : (Object.keys(S.products).length ? `<div class="empty"><strong>No match</strong><span>No products match these filters.</span></div>` : emptyBox('Your stock list is empty', 'Add each product with the quantity you have today. Purchases and sales then keep the count up to date.', `<button type="button" class="btn primary sm" data-act="newProduct">${ic('plus')}Add product</button>`))}
   ${Object.values(S.products).some(p => p.active === false) ? `<div class="panel-h" style="border-top:1px solid var(--line);border-bottom:0"><span class="sub">Some products are hidden.</span><button type="button" class="btn ghost sm" data-act="stockHidden">${UI.stockHidden ? 'Hide them' : 'Show them'}</button></div>` : ''}
   </section>`;
@@ -1426,9 +1441,9 @@ function productModal(id, o = {}){
       }
       const mg = (+cur.price > 0 && x.avg > 0) ? (cur.price - x.avg) / cur.price : null;
       return `<section class="tiles">
-          ${tileRaw('In stock', `${qtyFmt(x.stock)}<small>${esc((cur.unit || 'piece').toUpperCase())}</small>`, x.transit ? qtyFmt(x.transit) + ' on the way' : 'none on the way')}
+          ${tileRaw('In stock', `${qtyFmt(x.stock)}<small>${esc((cur.unit || 'piece').toUpperCase())}</small>`, [x.reserved ? `${qtyFmt(x.reserved)} kept for customers, ${qtyFmt(x.avail)} free` : '', x.transit ? qtyFmt(x.transit) + ' on the way' : (x.reserved ? '' : 'none on the way')].filter(Boolean).join(' · '))}
           ${tile('Average cost', x.avg, 'landed, per unit')}
-          ${tile('Stock value', Math.max(0, x.stock) * x.avg, 'at cost')}
+          ${tile('Stock value', Math.max(0, x.avail) * x.avg, x.reserved ? 'at cost, not counting goods kept for customers' : 'at cost')}
           ${tileRaw('Margin', mg == null ? '—' : pct(mg), `${qtyFmt(x.sold)} sold in total`)}
         </section>
         ${form}
@@ -1468,10 +1483,15 @@ function movements(pid){
   for (const [id, p] of Object.entries(S.purchases)) for (const l of (D.pc[id] ? D.pc[id].lines : [])) if (l.productId === pid)
     ev.push({date: p.status === 'received' ? (p.receivedDate || p.date) : p.date, what: `${p.kind === 'import' ? 'Import' : 'Purchase'} ${p.ref || ''}`.trim(), sub: (S.suppliers[p.supplierId] || {}).name || '', qty: l.qty, transit: p.status !== 'received', cost: l.unit, act: `data-act="openPurchase" data-id="${id}"`});
   for (const a of Object.values(S.adjustments)) if (a.productId === pid) ev.push({date: a.date, what: a.reason || 'Adjustment', sub: a.note || '', qty: +a.qty || 0});
-  for (const s of D.sales) if (!s.void) for (const i of s.items) if (i.productId === pid) ev.push({date: s.date, what: `Sale ${invNoS(s)}`, sub: custName(s), qty: -i.qty, price: i.price, act: `data-act="openSale" data-id="${s.id}"`});
+  for (const s of D.sales) if (!s.void) s.items.forEach((i, k) => { if (i.productId !== pid) return;
+    const act = `data-act="openSale" data-id="${s.id}"`;
+    if (!s.deliverLater){ ev.push({date: s.date, what: `Sale ${invNoS(s)}`, sub: custName(s), qty: -i.qty, price: i.price, act}); return; }
+    ev.push({date: s.date, what: `Sale ${invNoS(s)}`, sub: `${custName(s)} · ${i.pending ? `${qtyFmt(i.pending)} still to deliver` : 'all delivered'}`, qty: 0, kept: i.qty, price: i.price, act});
+    for (const d of s.dlv) if (+d.items[k] > 0) ev.push({date: d.date, what: `Delivered · ${invNoS(s)}`, sub: custName(s), qty: -(+d.items[k]), act});
+  });
   ev.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   if (!ev.length) return `<p class="sub">No movements yet.</p>`;
-  return `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Movement</th><th class="n">Qty</th><th class="n hide-sm">Unit GNF</th></tr></thead><tbody>${ev.slice(0, 30).map(e => `<tr${e.act ? ` tabindex="0" class="click" ${e.act}` : ''}><td>${fdateShort(e.date)}</td><td>${esc(e.what)}${e.transit ? ' <span class="pill warn">In transit</span>' : ''}<span class="sub">${esc(e.sub)}</span></td><td class="n">${e.transit ? '' : e.qty > 0 ? '+' : ''}${qtyFmt(e.qty)}</td><td class="n hide-sm">${e.cost ? money(e.cost) : e.price ? money(e.price) : ''}</td></tr>`).join('')}</tbody></table></div>${ev.length > 30 ? `<p class="hint">Showing the latest 30 of ${ev.length}.</p>` : ''}`;
+  return `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Movement</th><th class="n">Qty</th><th class="n hide-sm">Unit GNF</th></tr></thead><tbody>${ev.slice(0, 30).map(e => `<tr${e.act ? ` tabindex="0" class="click" ${e.act}` : ''}><td>${fdateShort(e.date)}</td><td>${esc(e.what)}${e.transit ? ' <span class="pill warn">In transit</span>' : ''}<span class="sub">${esc(e.sub)}</span></td><td class="n">${e.kept ? `<span class="sub">${qtyFmt(e.kept)} kept</span>` : `${e.transit ? '' : e.qty > 0 ? '+' : ''}${qtyFmt(e.qty)}`}</td><td class="n hide-sm">${e.cost ? money(e.cost) : e.price ? money(e.price) : ''}</td></tr>`).join('')}</tbody></table></div>${ev.length > 30 ? `<p class="hint">Showing the latest 30 of ${ev.length}.</p>` : ''}`;
 }
 
 /* ----- stock adjustment ----- */
@@ -1610,7 +1630,7 @@ function customerDetail(id){
       const lines = rows.map(r => {
         if (r.kind === 'debt'){ const d = r.d; run += d.amount; const left = D.invRemain[d.id] || 0;
           return `<tr><td>${fdateShort(r.date)}</td><td>Old debt<span class="sub">${esc(d.note || 'From before the app')}${left > 0.5 && left < d.amount - 0.5 ? ` · ${money(left)} left` : left <= 0.5 ? ' · settled' : ''}</span></td><td class="n">${money(d.amount)}</td><td class="n"></td><td class="n">${money(run)}</td><td class="n">${!S.isOwner ? '' : st.confirmDebt === d.id ? `<span class="inline"><button type="button" class="btn danger solid sm" data-act="voidDebt" data-id="${d.id}">Remove</button><button type="button" class="btn ghost sm" data-act="keepDebt">Keep</button></span>` : `<button type="button" class="btn ghost sm iconbtn" data-act="askDebt" data-id="${d.id}" aria-label="Remove old debt">${ic('x')}</button>`}</td></tr>`; }
-        if (r.kind === 'inv'){ run += r.s.total - r.s.paid; return `<tr tabindex="0" class="click" data-act="openSale" data-id="${r.s.id}"><td>${fdateShort(r.date)}</td><td><span class="mono">${invNoS(r.s)}</span><span class="sub">${r.s.paid ? `${money(r.s.paid)} paid at the counter` : 'On credit'}</span></td><td class="n">${money(r.s.total - r.s.paid)}</td><td class="n"></td><td class="n">${money(run)}</td><td></td></tr>`; }
+        if (r.kind === 'inv'){ run += r.s.total - r.s.paid; return `<tr tabindex="0" class="click" data-act="openSale" data-id="${r.s.id}"><td>${fdateShort(r.date)}</td><td><span class="mono">${invNoS(r.s)}</span><span class="sub">${r.s.paid ? `${money(r.s.paid)} paid at the counter` : 'On credit'}${r.s.pending > 0 ? ' · <b>to deliver</b>' : ''}</span></td><td class="n">${money(r.s.total - r.s.paid)}</td><td class="n"></td><td class="n">${money(run)}</td><td></td></tr>`; }
         const p = r.p; if (!p.void) run -= p.amount;
         return `<tr class="${p.void ? 'void' : ''}"><td>${fdateShort(r.date)}</td><td>Payment · ${esc(p.method || '')}<span class="sub">${esc(p.note || '')}</span></td><td class="n"></td><td class="n">${money(p.amount)}</td><td class="n">${p.void ? '' : money(run)}</td><td class="n">${p.void ? '<span class="pill bad">Removed</span>' : st.confirmPay === p.id ? `<span class="inline"><button type="button" class="btn danger solid sm" data-act="voidPay" data-id="${p.id}">Remove</button><button type="button" class="btn ghost sm" data-act="keepPay">Keep</button></span>` : `<button type="button" class="btn ghost sm iconbtn" data-act="askPay" data-id="${p.id}" aria-label="Remove payment">${ic('x')}</button>`}</td></tr>`;
       }).reverse().join('');
@@ -2106,6 +2126,104 @@ function invoiceText(s){
   if (sh.footer) L.push('', 'NB : ' + sh.footer);
   return L.filter((x, i, a) => x !== undefined && !(x === '' && a[i - 1] === '')).join('\n');
 }
+/* ----- deliver later ----- */
+// Box on the invoice screen: what is still waiting, each delivery made, and the buttons to deliver, print or undo.
+function deliveryBox(s){
+  if (!s.deliverLater){
+    const stockLines = s.items.some(i => !i.special && i.productId);
+    return !s.void && stockLines && (S.isOwner || s.by === S.email) ? `<p class="sub noprint">Customer didn’t take the goods yet? <button type="button" class="linkbtn" data-act="markLater">Mark as deliver later</button></p>` : '';
+  }
+  const pend = s.items.filter(i => i.pending > 0), canUndo = d => S.isOwner || d.by === S.email;
+  const hist = s.dlv.length ? `<div class="list dlv-list">${s.dlv.map((d, n) => `<div class="li"><span class="nm"><b>Delivery ${n + 1} · ${fdate(d.date)}</b><span class="sub">${esc(s.items.map((i, k) => +d.items[k] > 0 ? `${i.name} × ${qtyFmt(+d.items[k])}` : '').filter(Boolean).join(' · '))}${d.note ? ` · ${esc(d.note)}` : ''}${d.by ? ` · ${esc(staffName(d.by))}` : ''}</span></span><button type="button" class="btn ghost sm" data-act="deliverPrint" data-did="${d.id}">${ic('printer')}Delivery note</button>${!s.void && canUndo(d) ? `<button type="button" class="btn ghost sm danger" data-act="deliverUndo" data-did="${d.id}">Undo</button>` : ''}</div>`).join('')}</div>` : '';
+  if (s.void) return hist ? `<div class="panel noprint">${hist}</div>` : '';
+  if (!pend.length) return `<div class="banner good noprint"><div><b>Everything delivered</b><span class="sub">Last delivery on ${fdate(s.dlv[s.dlv.length - 1].date)}.</span></div></div>${hist}`;
+  return `<div class="banner warn noprint" style="align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>Waiting for delivery · ${qtyFmt(s.pending)} item${s.pending === 1 ? '' : 's'}</b><span class="sub">${esc(pend.map(i => `${i.name} × ${qtyFmt(i.pending)}`).join(' · '))}</span></div><button type="button" class="btn primary sm" data-act="deliverOpen">${ic('truck')}Record delivery</button></div>${hist}`;
+}
+function deliverModal(saleId){
+  const find = () => D.sales.find(x => x.id === saleId);
+  const s0 = find(); if (!s0) return;
+  const st = {date: todayStr(), note: '', q: Object.fromEntries(s0.items.map((i, k) => [k, i.pending > 0 ? String(i.pending) : '']))};
+  const m = openModal({
+    state: st, mid: true,
+    title: () => { const s = find(); return s ? `Delivery · ${invNoS(s)}` : 'Delivery'; },
+    body: () => { const s = find(); if (!s) return '';
+      const rows = s.items.map((i, k) => [i, k]).filter(([i]) => i.pending > 0);
+      if (!rows.length) return '<p class="sub">Everything on this invoice is already delivered.</p>';
+      return `<p class="sub">For ${esc(custName(s))}. Change a quantity to deliver only part of it now.</p>
+      <div class="form"><div class="field"><label for="dl-date">Delivery date</label><input id="dl-date" class="inp" type="date" value="${esc(st.date)}" max="${todayStr()}" data-bind="date"></div></div>
+      <div class="scroll"><table class="tbl"><thead><tr><th>Item</th><th class="n hide-sm">Sold</th><th class="n">Left</th><th class="n">Deliver now</th></tr></thead><tbody>
+      ${rows.map(([i, k]) => { const x = D.prod[i.productId] || {}, want = num(st.q[k]), short = !i.special && want > (x.stock || 0) + 1e-9;
+        return `<tr><td><b>${esc(i.name)}</b>${itemDetail(i) ? `<span class="sub">${esc(itemDetail(i))}</span>` : ''}${short ? `<span class="warnline">Only ${qtyFmt(Math.max(0, x.stock || 0))} in the shop</span>` : ''}</td><td class="n hide-sm">${qtyFmt(i.qty)}</td><td class="n">${qtyFmt(i.pending)}</td><td class="n"><input id="dl-q-${k}" class="inp n dl-q" inputmode="decimal" value="${esc(st.q[k])}" data-bind="q.${k}" data-rr aria-label="Quantity of ${esc(i.name)} to deliver now"></td></tr>`; }).join('')}
+      </tbody></table></div>
+      <div class="form"><div class="field"><label for="dl-note">Note <span class="hint">(optional)</span></label><input id="dl-note" class="inp" value="${esc(st.note)}" data-bind="note" placeholder="Who collected it, truck, address…"></div></div>`; },
+    foot: () => `<button type="button" class="btn ghost" data-close>Cancel</button><span class="spacer"></span><button type="button" class="btn" data-act="allNow">Everything</button><button type="button" class="btn primary" data-act="save">${ic('truck')}Record delivery</button>`,
+    acts: {
+      allNow: () => { const s = find(); if (!s) return; s.items.forEach((i, k) => { st.q[k] = i.pending > 0 ? String(i.pending) : ''; }); m.render(); },
+      save: async () => {
+        const s = find(); if (!s) return;
+        if (!st.date || st.date > todayStr()) return toast('Choose the delivery date (today or earlier).');
+        if (st.date < s.date) return toast('The delivery can’t be before the sale date.');
+        const items = {};
+        for (const [k, i] of s.items.entries()){
+          if (!(i.pending > 0) || st.q[k] === '' || st.q[k] == null) continue;
+          if (isNaN(parseNum(st.q[k]))) return toast(`The quantity for “${i.name}” isn’t a number.`);
+          const q = num(st.q[k]); if (q < 0) return toast('Quantities can’t be negative.');
+          if (q > i.pending + 1e-9) return toast(`Only ${qtyFmt(i.pending)} of “${i.name}” is left to deliver.`);
+          if (q > 0) items[k] = r3(q);
+        }
+        if (!Object.keys(items).length) return toast('Enter at least one quantity to deliver.');
+        const did = uid(), d = {date: st.date, items, note: st.note.trim(), by: S.email, at: nowIso()};
+        if (await write([{col:'sales', id: s.id, data: {deliveries: {[did]: d}}}], 'Delivery recorded. The goods have left the stock.')){
+          m.close();
+          // The screens refresh on the next frame; wait for the new delivery to appear before offering the note.
+          const offer = (n = 0) => { const s2 = find(), d2 = s2 && s2.dlv.find(x => x.id === did); if (d2) printOffer(s2, d2); else if (n < 40) setTimeout(() => offer(n + 1), 50); };
+          offer();
+        }
+      }
+    }
+  });
+}
+// After a delivery: one tap to print the delivery note for the customer to sign.
+function printOffer(s, d){
+  const m = openModal({
+    title: () => 'Delivery recorded',
+    body: () => `<p>Print a delivery note for ${esc(custName(s))} to sign? It lists what was delivered today and what is still left.</p>`,
+    foot: () => `<button type="button" class="btn ghost" data-close>Not now</button><span class="spacer"></span><button type="button" class="btn primary" data-act="go">${ic('printer')}Print delivery note</button>`,
+    acts: { go: () => { m.close(); printDelivery(s, d); } }
+  });
+}
+function deliverySheet(s, d){
+  const sh = shopInfo(), k = s.customerId ? S.customers[s.customerId] : null;
+  const n = s.dlv.findIndex(x => x.id === d.id), upTo = s.dlv.slice(0, n + 1);
+  const rows = s.items.map((i, x) => ({i, now: +d.items[x] || 0, left: r3(i.qty - Math.min(i.qty, sum(upTo, y => +y.items[x] || 0)))})).filter(r => r.now > 0 || r.left > 0);
+  return `<div class="inv-doc ivs">
+    <div class="ivs-top">
+      <div class="ivs-shop"><div class="ivs-name">${esc(sh.shopName)}</div>${sh.tagline ? `<div class="ivs-tag">${esc(sh.tagline)}</div>` : ''}${sh.address ? `<div>${esc(sh.address)}</div>` : ''}${sh.phone ? `<div>Tél : ${esc(sh.phone)}</div>` : ''}</div>
+      <div class="ivs-doc"><div class="ivs-title">BON DE LIVRAISON</div><div class="ivs-no">N° ${esc(invNoS(s))}-L${n + 1}</div><div class="ivs-d">${esc(sh.city)}, le ${frDate(d.date)}</div></div>
+    </div>
+    <hr class="ivs-hr">
+    <div class="ivs-client"><div><span>Client :</span> <b>${esc(custName(s))}</b>${k && k.address ? ' — ' + esc(k.address) : ''}</div>${k && k.phone ? `<div><span>Tél :</span> ${esc(k.phone)}</div>` : ''}<div><span>Facture :</span> N° ${esc(invNoS(s))} du ${frDate(s.date)}</div></div>
+    <div class="ivs-tw"><table class="ivs-t"><thead><tr><th class="c-no">N°</th><th>Désignation</th><th class="c">Qté livrée</th><th class="c">Reste à livrer</th></tr></thead><tbody>
+      ${rows.map((r, x) => { const dd = itemDetail(r.i); return `<tr><td class="c-no">${x + 1}</td><td>${esc(r.i.name)}${dd ? `<small>${esc(dd)}</small>` : ''}</td><td class="c"><b>${r.now ? frQty(r.now) : '—'}</b></td><td class="c">${r.left ? frQty(r.left) : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    ${d.note ? `<div class="ivs-words"><span>Note :</span> ${esc(d.note)}</div>` : ''}
+    <div class="ivs-words">${rows.some(r => r.left > 0) ? '<span>Livraison partielle.</span> Le reste sera livré ultérieurement.' : '<span>Livraison complète.</span> Toute la marchandise de cette facture a été livrée.'}</div>
+    <div class="ivs-sig"><div>Livré par</div><div>Reçu par (nom et signature)</div></div>
+    <div class="ivs-meta">Enregistré par ${esc(staffName(d.by || '').replace(' (you)', ''))}</div>
+  </div>`;
+}
+function printHTML(html, title){
+  let pa = document.getElementById('print-area');
+  if (!pa){ pa = document.createElement('div'); pa.id = 'print-area'; document.body.appendChild(pa); }
+  pa.innerHTML = html;
+  const t0 = document.title; document.title = title;
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); pa.innerHTML = ''; document.title = t0; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch { toast('Printing isn’t available in this browser.'); done(); }
+}
+const printDelivery = (s, d) => printHTML(deliverySheet(s, d), `Bon de livraison ${invNoS(s)}`);
+
 function invoiceModal(saleId){
   const st = {confirm:false, showText:false};
   const find = () => D.sales.find(s => s.id === saleId);
@@ -2119,13 +2237,14 @@ function invoiceModal(saleId){
       return `${hasAccounts() && s.paid > 0 ? `<div class="banner info noprint" style="align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:180px"><b>${money(s.paid)} GNF received in ${esc(accNow ? accName(accNow) : 'no account')}</b><span class="sub">${s.accountId ? 'Paid at the counter' : accNow ? `Matched from the payment method “${esc(s.method || '')}”` : 'This sale doesn’t say where the money went'}</span></div>${canFix ? `<div class="inline"><label class="sr" for="inv-acc">Change account</label>${accSelect('inv-acc', 'acc', st.acc, {rr: true})}${st.acc !== accNow ? '<button type="button" class="btn primary sm" data-act="fixAcc">Save</button>' : ''}</div>` : ''}</div>` : ''}
       ${(() => { const sp = s.items.filter(i => i.special); if (!sp.length) return '';
         return `<div class="banner info noprint"><div><b>Special order · ${money(sum(sp, i => i.qty * i.cost))} GNF paid to the market</b><span class="sub">${sp.map(i => `${esc(i.name)}: ${money(i.qty * i.cost)} from ${esc(i.costAcc ? accName(i.costAcc) : 'no account')}`).join(' · ')} · profit ${money(sum(sp, i => i.qty * (i.price - i.cost)))} GNF</span></div></div>`; })()}
+      ${deliveryBox(s)}
       ${(() => { const files = liveFiles(S.sales[s.id]);
         return `<div class="docbar noprint"><span class="lbl">${ic('clip')}Documents</span>${files.length ? `<div class="docs">${fileChips(files, 'openFile')}</div>` : (UI.attaching ? '' : '<span class="sub">None attached</span>')}${savingFiles()}<span class="spacer"></span>${s.void ? '' : fileInput('inv-file', 'sale:' + s.id)}</div>`; })()}
       ${invoiceSheet(s)}
       ${st.showText ? `<div class="field noprint"><label for="inv-text">Copy this text into WhatsApp or SMS</label><textarea id="inv-text" class="inp copytext" readonly>${esc(invoiceText(s))}</textarea></div>` : ''}`;
     },
     foot: () => { const s = find(); if (!s) return '';
-      if (st.confirm) return confirmBar('Void this sale? Its items go back into stock and any credit is cancelled.', 'voidYes', 'Void sale');
+      if (st.confirm) return confirmBar(s.deliverLater && s.pending > 0 ? 'Void this sale? Delivered items go back into stock, the rest is no longer kept for the customer, and any credit is cancelled.' : 'Void this sale? Its items go back into stock and any credit is cancelled.', 'voidYes', 'Void sale');
       return `${s.void ? '' : '<button type="button" class="btn ghost danger" data-act="voidAsk">Void sale</button>'}<span class="spacer"></span>${s.customerId ? `<button type="button" class="btn" data-act="toCustomer">Customer account</button>` : ''}<button type="button" class="btn" data-act="copy">${ic('copy')}Copy as text</button><button type="button" class="btn" data-act="print">${ic('printer')}Print</button><button type="button" class="btn primary" data-close>Done</button>`; },
     acts: {
       copy: () => { const s = find(); if (!s) return; const txt = invoiceText(s);
@@ -2133,6 +2252,10 @@ function invoiceModal(saleId){
         try { navigator.clipboard.writeText(txt).then(() => toast('Invoice copied. Paste it into WhatsApp or SMS.'), fallback); } catch { fallback(); } },
       print: () => { const s = find(); if (s) printInvoice(s); },
       openFile: el => fileViewer(saleId, el.dataset.fid),
+      deliverOpen: () => deliverModal(saleId),
+      deliverPrint: el => { const s = find(); const d = s && s.dlv.find(x => x.id === el.dataset.did); if (d) printDelivery(s, d); },
+      deliverUndo: async el => { const s = find(); if (!s) return; if (await write([{col:'sales', id: s.id, data: {deliveries: {[el.dataset.did]: {void: true, voidAt: nowIso(), voidBy: S.email}}}}], 'Delivery cancelled. The goods are back in stock, kept for the customer.')) m.render(); },
+      markLater: async () => { const s = find(); if (!s || s.deliverLater) return; if (await write([{col:'sales', id: s.id, data: {deliverLater: true}}], 'Marked as not delivered yet. The goods stay in stock, kept for the customer.')) m.render(); },
       toCustomer: () => { const s = find(); if (s && s.customerId){ m.close(); customerDetail(s.customerId); } },
       voidAsk: () => { st.confirm = true; m.render(); }, confirmNo: () => { st.confirm = false; m.render(); },
       voidYes: async () => { const s = find(); if (!s) return; if (await write([{col:'sales', id:s.id, data:{void: true, voidAt: nowIso(), voidBy: S.email}}], 'Sale voided')){ st.confirm = false; m.render(); } },
@@ -2292,10 +2415,13 @@ const ACT = {
     saveDraft(); renderView();
   },
   repPick: el => { UI.repPeriod = el.dataset.v; renderView(); const t = document.querySelector('#view .tiles'); if (t && t.getBoundingClientRect().top < 0) t.scrollIntoView({block: 'start', behavior: 'smooth'}); },
+  goDeliver: () => { UI.salesDeliver = true; location.hash = '#sales'; },
+  salesDeliver: () => { UI.salesDeliver = !UI.salesDeliver; renderView(); },
   unhideAccount: async el => { await write([{col:'accounts', id: el.dataset.id, data:{active: true}}], 'Account shown again'); },
   saleAcc: el => { UI.cart.accountId = el.dataset.v; saveDraft(); renderView(); },
   cartRemove: el => { UI.cart.items.splice(+el.dataset.i, 1); saveDraft(); renderView(); },
   cartClear: () => { UI.cart = Object.assign(freshCart(), {method: UI.cart.method, accountId: UI.cart.accountId}); UI.cartFiles = []; saveDraft(); renderView(); },
+  cartDeliver: el => { UI.cart.deliverLater = el.dataset.v === 'later'; saveDraft(); renderView(); },
   cartFileRemove: el => { UI.cartFiles.splice(+el.dataset.i, 1); renderView(); },
   paidFull: () => { UI.cart.paidTouched = false; UI.cart.paid = ''; saveDraft(); renderView(); },
   paidCredit: () => { UI.cart.paidTouched = true; UI.cart.paid = '0'; saveDraft(); renderView(); },
@@ -2315,8 +2441,9 @@ const ACT = {
     const total = subtotal - discount, paid = c.paidTouched ? num(c.paid) : total;
     if (paid < 0 || paid > total + 0.5) return toast('Amount paid can’t be more than the total.');
     if (paid < total - 0.5 && !c.customerId) return toast('Choose a customer for a credit sale, so the balance is tracked.');
+    if (c.deliverLater && !c.customerId && !c.walkin.trim()) return toast('Choose the customer or type their name, so you know who the goods are kept for.');
     const id = uid();
-    const sale = {no: nextNo(), series: mySeries(), date: c.date || todayStr(), customerId: c.customerId || null, walkin: c.customerId ? '' : c.walkin.trim(), items, discount, paid: Math.min(paid, total), ...payData(c), note: c.note.trim(), by: S.email, at: nowIso()};
+    const sale = {no: nextNo(), series: mySeries(), date: c.date || todayStr(), customerId: c.customerId || null, walkin: c.customerId ? '' : c.walkin.trim(), items, discount, paid: Math.min(paid, total), ...payData(c), note: c.note.trim(), by: S.email, at: nowIso(), ...(c.deliverLater ? {deliverLater: true} : {})};
     UI.busy = true;
     const ok = await write([{col:'sales', id, data: sale, merge:false}], 'Sale recorded');
     UI.busy = false;

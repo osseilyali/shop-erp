@@ -51,6 +51,10 @@ For goods bought at the market for one client and sold straight away, make a pro
 
 Any sale can carry photos and PDFs (market receipt, client's list): attach them in the cart or later from the invoice. Photos are shrunk to about 1600 px; PDFs can be up to 4 MB. Firebase Storage needs a paid plan, so files are stored in Firestore itself, cut into parts under the 1 MB document limit, and downloaded only when someone opens them.
 
+## Deliver later
+
+When a customer pays (in full or in part) but takes the goods later, choose **Deliver later** on the sale. The invoice, payment and profit are recorded on the sale day, but the goods stay in stock, kept for that customer: Stock shows them as "kept", they don't count in stock value, and the sale screen offers only the free quantity. From the invoice, **Record delivery** takes them out of stock on the delivery date — all at once or in parts — and prints a *bon de livraison* to sign. Dashboard and Sales list what is still waiting. A normal sale can be switched to deliver later from its invoice.
+
 ## Dollar rate
 
 The rate is entered by hand, once a day, by an owner. Until today's rate is saved, owners see a reminder at the top of every screen. The current rate shows in the menu (and as `$ 8,700` in the phone's top bar); tapping it opens the rate history. New imports in USD, buying dollars and dollar payments to suppliers start from the current rate and can still be changed on each record. Past records keep the rate they were saved with. A rate more than 20% away from the last one asks to be confirmed.
@@ -92,7 +96,7 @@ Every record is one Firestore document with `updatedAt` set by the server; delet
 | `customers`, `suppliers` | person or company | name, phone, … |
 | `purchases` | purchase or import | date, supplierId, kind, currency, rate, status, lines[], extras[{label, amount, accountId}], payments{amount, accountId, fxAmount, rate, date} |
 | `adjustments` | stock correction | date, productId, qty (+/−), unitCost, reason |
-| `sales` | invoice | no, series, date, customerId, items[{productId, brand, sku, qty, price, cost, special, costAcc}], discount, paid, accountId, method, files{fileId: {name, type, size, parts, at, by, removed}}, void |
+| `sales` | invoice | no, series, date, customerId, items[{productId, brand, sku, qty, price, cost, special, costAcc}], discount, paid, accountId, method, files{fileId: {name, type, size, parts, at, by, removed}}, deliverLater, deliveries{id: {date, items{lineIndex: qty}, note, by, at, void}}, void |
 | `files/{fileId}-{n}` | part of an attached document (not synced; read when opened) | saleId, i, n, data (base64, ≤700,000 characters) |
 | `payments` | customer payment | date, customerId, amount, accountId, method, void |
 | `expenses` | expense | date, category, amount, accountId, method, void |
