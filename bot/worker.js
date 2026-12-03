@@ -13,6 +13,7 @@ import { understand, GeminiError } from './gemini.js';
 import { answer, words, esc } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
+const BOT_VERSION = '2026-12-03 · 1';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -126,7 +127,7 @@ export default {
       if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('Add ?key=<WEBHOOK_SECRET> to the address.', {status: 403});
       return setup(url, env);
     }
-    return new Response('Shop ERP bot is running.');
+    return new Response(`Shop ERP bot is running. Version ${BOT_VERSION}.`, {headers: {'content-type': 'text/plain; charset=utf-8'}});
   }
 };
 export { words };
