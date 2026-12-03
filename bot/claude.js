@@ -67,7 +67,7 @@ export const claudeModels = env => [...new Set([env.CLAUDE_MODEL || 'claude-haik
 export async function claudeUnderstand(env, S, message){
   if (!env.ANTHROPIC_API_KEY) throw new AIError('ANTHROPIC_API_KEY is not set', 401, 'claude');
   const body = model => JSON.stringify({
-    model, max_tokens: 600, temperature: 0,
+    model, max_tokens: 600, // no `temperature`: current Claude models refuse it; tool_choice keeps the answer to one tool
     system: [{type: 'text', text: systemPrompt(S), cache_control: {type: 'ephemeral'}}],
     tools: CLAUDE_TOOLS, tool_choice: {type: 'any'},
     messages: [{role: 'user', content: message}]
