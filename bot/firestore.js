@@ -134,4 +134,36 @@ export async function mergeDoc(env, col, id, data, paths){
   if (MIRROR){ const into = MIRROR.cols[col] || (MIRROR.cols[col] = {}); into[id] = deepMerge(into[id], data); }
   return res;
 }
+const docName = (env, col, id) => `projects/${serviceAccount(env).project_id}/databases/(default)/documents/${col}/${id}`;
+
+// One document straight from Firestore (not the copy), with its updateTime for a safe follow-up write.
+export async function getDoc(env, col, id){
+  const res = await fetch(`${base(env)}/${col}/${encodeURIComponent(id)}`, {headers: {authorization: 'Bearer ' + await accessToken(env)}});
+  if (res.status === 404) return null;
+  const j = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(`Firestore read ${col}/${id} failed (${res.status}): ${j && j.error ? j.error.message : ''}`);
+  return {data: decodeFields(j.fields), updateTime: j.updateTime};
+}
+
+/* Several writes that all succeed or all fail. Each: {col, id, data, paths?, ifUpdateTime?, mustNotExist?}.
+   Without `paths` the document is written whole (a new record); with `paths` only those fields change.
+   Every write stamps updatedAt with the server's time, like the app, so phones pick it up. */
+export class Conflict extends Error {}
+export async function commit(env, writes){
+  const body = {writes: writes.map(w => ({
+    update: {name: docName(env, w.col, w.id), fields: encode(w.data).mapValue.fields},
+    ...(w.paths ? {updateMask: {fieldPaths: w.paths.map(fieldPath)}} : {}),
+    updateTransforms: [{fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME'}],
+    ...(w.ifUpdateTime ? {currentDocument: {updateTime: w.ifUpdateTime}} : w.mustNotExist ? {currentDocument: {exists: false}} : {})
+  }))};
+  const res = await fetch(base(env) + ':commit', {method: 'POST', headers: {authorization: 'Bearer ' + await accessToken(env), 'content-type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await res.json().catch(() => null);
+  if (!res.ok){
+    const msg = j && j.error ? j.error.message : '';
+    if (res.status === 409 || /FAILED_PRECONDITION|precondition|already exists/i.test(`${j && j.error && j.error.status} ${msg}`)) throw new Conflict(msg || 'conflict');
+    throw new Error(`Firestore save failed (${res.status}): ${msg}`);
+  }
+  if (MIRROR) for (const w of writes){ if (!COLS.includes(w.col)) continue; const into = MIRROR.cols[w.col] || (MIRROR.cols[w.col] = {}); into[w.id] = w.paths ? deepMerge(into[w.id], w.data) : {...w.data}; }
+  return j;
+}
 export const resetMirror = () => { MIRROR = null; TOKEN = null; };

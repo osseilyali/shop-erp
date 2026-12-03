@@ -10,16 +10,18 @@
 //   optional: CLAUDE_MODEL, OPENAI_TRANSCRIBE_MODEL, AI_PROVIDER ("claude" or "gemini"),
 //             GEMINI_API_KEY and GEMINI_MODEL (Google instead of Claude + OpenAI), ALLOWED_USERS
 import { makeCore, todayStr } from '../core.js';
-import { loadRecords, asState, mergeDoc } from './firestore.js';
+import { loadRecords, asState, mergeDoc, getDoc, commit, Conflict } from './firestore.js';
+import { makeDraft, buildWrites, undoWrites, rwords } from './record.js';
 import { understand as geminiUnderstand } from './gemini.js';
 import { understandWithClaude } from './claude.js';
 import { answer, words, esc } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
+const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undone, for this long
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 5';
+const BOT_VERSION = '2026-12-03 · 6';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -34,14 +36,24 @@ const HELP = {
 • «قدّيش عليه محمد؟» أو «مين عليه مصاري؟»
 • «شو في مصاري بالصندوق؟»
 • «شو في بضاعة ناطرة تسليم؟» أو «شو قرّب يخلص؟»
-هلّق بجاوب على الأسئلة بس. التسجيل بالصوت جايي بعدين.`,
+وفيك تسجّل:
+• «بعت برادين سامسونغ لمحمد، كل واحد بتلات ملايين، دفع مليونين والباقي دين»
+• «دفعت 150 ألف نقل من الصندوق»
+• «كريم دفع 500 ألف على أورانج موني»
+• «كريم أخد البرّاد اللي كان ناطر»
+قبل ما سجّل شي بفرجيك ياه وبتكبس ✅.`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
 • « Combien on a vendu aujourd’hui ? » ou « Quel bénéfice ce mois-ci ? »
 • « Combien il reste de frigos LG ? »
 • « Combien doit Mamadou ? » ou « Qui nous doit de l’argent ? »
 • « Combien il y a dans la caisse ? »
 • « Qu’est-ce qui reste à livrer ? » ou « Quel stock est bas ? »
-Pour l’instant je réponds aux questions ; l’enregistrement par la voix viendra ensuite.`
+Et vous pouvez enregistrer :
+• « J’ai vendu 2 frigos Samsung à Mamadou, 3 millions chacun, il a payé 2 millions »
+• « Dépense : transport 150 000 depuis la caisse »
+• « Karim a payé 500 000 sur Orange Money »
+• « Karim a récupéré le frigo qui attendait »
+Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅.`
 };
 const LOCKED = '🔒 هيدا البوت خاص بالمحل. ابعت /start مع رمز الدخول.\n🔒 Bot privé. Envoyez /start suivi du code d’accès.';
 
@@ -61,7 +73,8 @@ async function downloadVoice(env, fileId){
   return toB64(await r.arrayBuffer());
 }
 
-export async function handle(update, env){
+export async function handle(update, env, origin = ''){
+  if (update.callback_query) return handleButton(update.callback_query, env);
   const msg = update.message;
   if (!msg || !msg.chat || msg.chat.type !== 'private' || !msg.from) return;
   const chat = msg.chat.id, uid = String(msg.from.id), text = String(msg.text || msg.caption || '').trim();
@@ -98,16 +111,84 @@ export async function handle(update, env){
     await mergeDoc(env, 'config', 'bot', {lastError: {at: new Date().toISOString(), message: String(e.message || e).slice(0, 400)}}, [['lastError']]).catch(() => {});
     return send(env, chat, `⚠️ ما قدرت إفهم هالرسالة، خبّر سمير.\nJe n’ai pas pu traiter ce message, prévenez Samer. (${code})`);
   }
-  const body = answer(r.name, r.args || {}, {S, D, core, today: todayStr()});
   const heard = audio && r.args && r.args.heard ? `🎙️ <i>${esc(r.args.heard)}</i>\n\n` : '';
-  return send(env, chat, heard + body, {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}});
+  const replyTo = {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}};
+  if (/^record_(sale|expense|payment|delivery)$/.test(r.name)){
+    const d = makeDraft(r.name, r.args || {}, {S, D, core, today: todayStr()});
+    if (!d || !d.ok) return send(env, chat, heard + (d ? d.text : answer('unclear', r.args || {}, {S, D, core, today: todayStr()})), replyTo);
+    // Keep the draft until he taps ✅ or ❌; nothing touches the shop's records before that.
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), card = heard + d.text, w = rwords(d.lang);
+    await commit(env, [{col: 'botdrafts', id, data: {chat, uid, kind: d.kind, lang: d.lang, plan: d.plan, text: card, status: 'pending', createdAt: new Date().toISOString()}, mustNotExist: true}]);
+    await ensureButtons(env, origin);
+    return send(env, chat, card, {...replyTo, reply_markup: {inline_keyboard: [[{text: w.save, callback_data: 'ok:' + id}, {text: w.cancel, callback_data: 'no:' + id}]]}});
+  }
+  return send(env, chat, heard + answer(r.name, r.args || {}, {S, D, core, today: todayStr()}), replyTo);
+}
+
+// Telegram only sends button taps if the webhook asks for them; older setups asked for messages only.
+let BUTTONS_OK = false;
+async function ensureButtons(env, origin){
+  if (BUTTONS_OK) return;
+  const info = await tg(env, 'getWebhookInfo');
+  const r = (info && info.result) || {};
+  if (r.url && !(r.allowed_updates || []).includes('callback_query')) await tg(env, 'setWebhook', {url: r.url || `${origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query']});
+  BUTTONS_OK = true;
+}
+
+// ✅ / ❌ / ↩️ on a card.
+export async function handleButton(cb, env){
+  const answerCb = text => tg(env, 'answerCallbackQuery', {callback_query_id: cb.id, ...(text ? {text, show_alert: false} : {})});
+  const uid = String((cb.from || {}).id || ''), [action, id] = String(cb.data || '').split(':');
+  const msg = cb.message || {}, chat = msg.chat && msg.chat.id;
+  let cols = await loadRecords(env);
+  if (!isUser(cols, env, uid)) return answerCb(rwords('ar').notYours);
+  const draft = id ? await getDoc(env, 'botdrafts', id) : null;
+  if (!draft) return answerCb(rwords('ar').expired);
+  const d = draft.data, w = rwords(d.lang), by = 'telegram:' + uid;
+  if (d.uid !== uid) return answerCb(w.notYours);
+  const edit = (text, buttons) => tg(env, 'editMessageText', {chat_id: chat, message_id: msg.message_id, text: String(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, reply_markup: {inline_keyboard: buttons || []}});
+  const ageMin = iso => (Date.now() - Date.parse(iso || 0)) / 60000;
+  const mark = (data) => ({col: 'botdrafts', id, data, paths: Object.keys(data).map(k => [k]), ifUpdateTime: draft.updateTime});
+  try {
+    if (action === 'no'){
+      if (d.status !== 'pending') return answerCb(w.already);
+      await commit(env, [mark({status: 'cancelled', doneAt: new Date().toISOString()})]);
+      await edit(`${d.text}\n\n${w.cancelled}`);
+      return answerCb();
+    }
+    if (action === 'ok'){
+      if (d.status !== 'pending') return answerCb(w.already);
+      if (ageMin(d.createdAt) > CONFIRM_MINUTES){ await edit(`${d.text}\n\n${w.expired}`); return answerCb(w.expired); }
+      // build from the newest records: stock, balances and the next invoice number as they are now
+      cols = await loadRecords(env, {force: true});
+      const S = asState(cols), core = makeCore(S), D = core.derive();
+      let built;
+      try { built = buildWrites(d.kind, d.plan, {S, D, cols, today: todayStr()}, by); }
+      catch (e){ await edit(`${d.text}\n\n⚠️ ${esc(e.message)}`); await commit(env, [mark({status: 'failed', doneAt: new Date().toISOString()})]).catch(() => {}); return answerCb(); }
+      await commit(env, [...built.writes, mark({status: 'saved', savedAt: new Date().toISOString(), label: built.label, undo: built.undo})]);
+      await edit(`${d.text}\n\n${w.saved(built.label)}`, [[{text: w.undo, callback_data: 'u:' + id}]]);
+      return answerCb(w.saved(built.label).replace(/<[^>]+>/g, ''));
+    }
+    if (action === 'u'){
+      if (d.status !== 'saved') return answerCb(d.status === 'undone' ? w.undone(d.label) : w.already);
+      if (ageMin(d.savedAt) > CONFIRM_MINUTES){ await edit(`${d.text}\n\n${w.saved(d.label)}`); return answerCb(w.tooLate); }
+      await commit(env, [...undoWrites(d.undo || [], by), mark({status: 'undone', undoneAt: new Date().toISOString()})]);
+      await edit(`${d.text}\n\n${w.undone(d.label)}`);
+      return answerCb();
+    }
+    return answerCb();
+  } catch (e){
+    if (e instanceof Conflict) return answerCb(w.already); // a second tap on the same button
+    throw e;
+  }
 }
 
 // A message that fails gets a short error reply, and the error is kept in config/bot.lastError for /setup.
 async function reportError(env, update, e){
   const text = String((e && e.message) || e || 'unknown error').slice(0, 400);
   console.error('message failed', (e && e.stack) || e);
-  const chat = update && update.message && update.message.chat && update.message.chat.id;
+  const m = update && (update.message || (update.callback_query && update.callback_query.message));
+  const chat = m && m.chat && m.chat.id;
   if (chat) await send(env, chat, '⚠️ صار في خطأ / Erreur : ' + esc(text)).catch(() => {});
   await mergeDoc(env, 'config', 'bot', {lastError: {at: new Date().toISOString(), message: text}}, [['lastError']]).catch(() => {});
 }
@@ -122,7 +203,7 @@ async function setup(url, env){
   const info = await tg(env, 'getWebhookInfo').catch(() => null);
   try { const me = await tg(env, 'getMe'); checks.telegram = me.ok ? `ok: @${me.result.username}` : 'token refused: ' + (me.description || ''); } catch (e){ checks.telegram = 'error: ' + e.message; }
   try {
-    const hook = await tg(env, 'setWebhook', {url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message'], drop_pending_updates: true});
+    const hook = await tg(env, 'setWebhook', {url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true});
     checks.webhook = hook.ok ? 'ok' : 'failed: ' + (hook.description || '');
     await tg(env, 'setMyCommands', {commands: [{command: 'help', description: 'شو فيني إسأل / Aide'}]});
   } catch (e){ checks.webhook = 'error: ' + e.message; }
@@ -154,7 +235,7 @@ export default {
       if (!env.WEBHOOK_SECRET || request.headers.get('x-telegram-bot-api-secret-token') !== env.WEBHOOK_SECRET) return new Response('forbidden', {status: 403});
       const update = await request.json().catch(() => null);
       // Answer Telegram at once; the reply is sent from the background so slow audio never causes repeats.
-      if (update) ctx.waitUntil(handle(update, env).catch(e => reportError(env, update, e)));
+      if (update) ctx.waitUntil(handle(update, env, url.origin).catch(e => reportError(env, update, e)));
       return new Response('ok');
     }
     if (url.pathname === '/setup'){

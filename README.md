@@ -59,7 +59,7 @@ When a customer pays (in full or in part) but takes the goods later, choose **De
 
 ## Voice assistant (Telegram)
 
-The `bot/` folder is a Telegram bot the owner can ask questions by voice note (Lebanese Arabic, French) or text: sales and profit, stock, who owes what, money in the accounts, deliveries. It runs free on Cloudflare Workers and uses `core.js`, the same calculations as the app. Setup and details: [bot/README.md](bot/README.md).
+The `bot/` folder is a Telegram bot the owner can ask questions by voice note (Lebanese Arabic, French) or text: sales and profit, stock, who owes what, money in the accounts, deliveries. It can also record sales, expenses, customer payments and deliveries by voice, each confirmed with ✅ before it is saved. It runs free on Cloudflare Workers and uses `core.js`, the same calculations as the app. Setup and details: [bot/README.md](bot/README.md).
 
 ## Dollar rate
 

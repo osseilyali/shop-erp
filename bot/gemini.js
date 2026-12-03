@@ -1,6 +1,6 @@
 // Turns a voice note (or a typed message) into one question the bot knows how to answer.
 // Gemini listens to the audio itself, so Lebanese Arabic with French words mixed in works without a separate transcription step.
-import { todayStr } from '../core.js';
+import { todayStr, EXP_CATS } from '../core.js';
 
 const S_ = (description, extra = {}) => ({type: 'STRING', description, ...extra});
 const PERIOD = {
@@ -32,7 +32,48 @@ export const TOOLS = [
   fn('money', 'How much money is in the cash box, Orange Money, bank and the other accounts.', {account_id: S_('Id from the ACCOUNTS list if he asked about one account only.')}),
   fn('deliveries', 'Goods sold but not yet delivered / taken by customers.', {customer_id: S_('Id from the CUSTOMERS list if he asked about one customer.')}),
   fn('recent_sales', 'The latest invoices / sales.', {count: {type: 'INTEGER', description: 'How many, default 5.'}, customer_id: S_('Id from the CUSTOMERS list if he asked about one customer.')}),
-  fn('record_request', 'He wants to RECORD or CHANGE something (a sale, an expense, a payment, a delivery, a new product…). This bot can only answer questions for now.', {what: S_('What he wanted to record, in a few words.')}),
+  fn('record_sale', 'He SOLD something and wants it recorded ("بعت…", "j\'ai vendu…", "sajjel bay3"). Use only what he said; never invent prices or payments.', {
+    items: {type: 'ARRAY', description: 'One entry per product sold.', items: {type: 'OBJECT', properties: {
+      product_id: S_('Id from the PRODUCTS list; empty if no product matches.'),
+      product_query: S_('The product words he used (e.g. "frigo Samsung RT-38").'),
+      qty: {type: 'NUMBER', description: 'How many.'},
+      unit_price: {type: 'NUMBER', description: 'Price of ONE unit in GNF, only if he said it.'},
+      line_total: {type: 'NUMBER', description: 'Price for the whole quantity in GNF, if he said a total instead of a unit price.'},
+      cost_paid: {type: 'NUMBER', description: 'Only for special-order products: what he paid at the market for one unit, in GNF.'},
+      cost_account_id: S_('Only for special-order products: id from ACCOUNTS he paid the market from.')
+    }, required: ['qty']}},
+    customer_id: S_('Id from the CUSTOMERS list if the buyer is a known customer.'),
+    customer_name: S_('The buyer\'s name as he said it, if any (also for a new customer).'),
+    paid_in_full: {type: 'BOOLEAN', description: 'True if the customer paid everything, or if he said nothing about payment.'},
+    paid_amount: {type: 'NUMBER', description: 'Amount paid now in GNF when it is not everything: 0 for "دين / à crédit / ما دفع", or the advance he names.'},
+    account_id: S_('Id from ACCOUNTS where the money went (Cash box unless he names Orange Money, MTN, bank…).'),
+    discount: {type: 'NUMBER', description: 'Discount in GNF on the whole sale, if he said one.'},
+    deliver_later: {type: 'BOOLEAN', description: 'True if the customer will take the goods later.'},
+    date: S_('YYYY-MM-DD if he said another day (e.g. yesterday); otherwise leave empty.'),
+    note: S_('Any short note he asked to add.')
+  }, ['items']),
+  fn('record_expense', 'He SPENT money for the shop and wants it recorded (rent, salaries, transport, electricity…).', {
+    amount: {type: 'NUMBER', description: 'Amount in GNF.'},
+    category: S_('Expense category.', {enum: EXP_CATS}),
+    account_id: S_('Id from ACCOUNTS the money came from (Cash box unless he says otherwise).'),
+    date: S_('YYYY-MM-DD if not today.'), note: S_('What it was for, in his words.')
+  }, ['amount']),
+  fn('record_payment', 'A CUSTOMER PAID money he owed (or paid in advance) and he wants it recorded.', {
+    customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said.'),
+    amount: {type: 'NUMBER', description: 'Amount in GNF.'},
+    account_id: S_('Id from ACCOUNTS where the money went (Cash box unless he says otherwise).'),
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
+  }, ['amount']),
+  fn('record_delivery', 'Goods that were sold earlier with "deliver later" were DELIVERED / collected now.', {
+    customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said.'),
+    invoice_no: S_('Invoice number if he said one (e.g. "A-000012" or "12").'),
+    everything: {type: 'BOOLEAN', description: 'True if everything still waiting was delivered.'},
+    items: {type: 'ARRAY', description: 'Only for a partial delivery: what was delivered.', items: {type: 'OBJECT', properties: {
+      product_id: S_('Id from the PRODUCTS list.'), product_query: S_('Product words he used.'), qty: {type: 'NUMBER', description: 'How many.'}
+    }, required: ['qty']}},
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Who collected it, truck…')
+  }),
+  fn('record_request', 'He wants to record or change something the bot cannot do by voice: a purchase from a supplier, a new product, a price change, stock correction, money transfer… ', {what: S_('What he wanted to record, in a few words.')}),
   fn('unclear', 'The audio is empty or not understandable, or he asked something unrelated to the shop.', {reason: S_('Short reason.')})
 ];
 
@@ -49,7 +90,10 @@ Work out what he is asking and call exactly ONE function. Never invent numbers: 
 Today is ${days[new Date(today + 'T12:00:00Z').getUTCDay()]} ${today}. Money is in Guinean francs (GNF).
 Lebanese/French hints: "قدّيش/addesh/combien" = how much; "بعنا/bi3na" = we sold; "ربحنا" = we earned (profit); "مبارح" = yesterday; "هالشهر" = this month; "باقي/reste" = left in stock; "عليه/دين/crédit" = owes; "برّاد/فريجيدير/frigo/réfrigérateur" = fridge; "غسّالة/machine à laver" = washing machine; "مكيّف/clim/climatiseur" = air conditioner; "حنفيّة/robinet" = tap; "تلفزيون/télé" = TV.
 Match products, customers, suppliers and accounts against the lists below by meaning and sound (spellings differ between Arabic and French; brands like سامسونغ = Samsung, ال جي = LG) and pass their ids.
-If he wants to record, sell, add, pay or change anything, call record_request.
+To RECORD something, use record_sale, record_expense, record_payment or record_delivery; anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
+Numbers: "مليون / million" = 1 000 000, "ألف / mille" = 1 000, "مليون ونص" = 1 500 000, "تلات ملايين" = 3 000 000. Prices and amounts are always in GNF.
+Payments: if he does not say how much the customer paid, the sale is paid in full; "دين / à crédit / ما دفع" means paid_amount 0. Money goes to or comes from the Cash box unless he names another account.
+EXPENSE CATEGORIES: ${EXP_CATS.join(', ')}.
 
 PRODUCTS (id | name | brand | model | category):
 ${prods.join('\n') || '(none yet)'}

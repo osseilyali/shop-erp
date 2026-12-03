@@ -3,13 +3,12 @@
 'use strict';
 import * as F from './vendor/firebase.js';
 import { firebaseConfig, ownerEmails } from './config.js';
-import { COLS, METHOD_ACC, sum, r3, todayStr, parseNum, num, nf0, nf2, money, qtyFmt, fmtAcc, invNo, invNoS, makeCore } from './core.js';
+import { COLS, EXP_CATS, METHOD_ACC, sum, r3, todayStr, parseNum, num, nf0, nf2, money, qtyFmt, fmtAcc, invNo, invNoS, makeCore } from './core.js';
 const OWNERS = (Array.isArray(ownerEmails) ? ownerEmails : [ownerEmails]).map(e => String(e || '').trim().toLowerCase()).filter(Boolean);
 const ownerLetter = e => 'ABC'[OWNERS.indexOf(e)] || 'A';
 
 /* ================= constants ================= */
 const METHODS = ['Cash','Orange Money','MTN MoMo','Bank transfer','Cheque','Other'];
-const EXP_CATS = ['Rent','Salaries','Transport & fuel','Electricity & generator','Phone & internet','Taxes & fees','Repairs & maintenance','Meals','Other'];
 const UNITS = ['piece','box','carton','set','pair','meter','roll','bar','kg','liter','lot'];
 const CURRENCIES = ['GNF','USD','EUR','CNY','AED'];
 const IMPORT_EXTRAS = ['Sea freight','Customs duties','Transit agent','Port & handling','Transport to shop'];
@@ -18,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-12-03 · 21';
+const APP_VERSION = '2026-12-03 · 22';
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 const DEFAULT_ACCOUNTS = [
   {id:'cash', name:'Cash box', type:'cash', currency:'GNF'},
@@ -119,6 +118,7 @@ function syncState(){
     S[c] = o;
   }
   S.settings = RAW.config.get('settings') || {};
+  S.bot = RAW.config.get('bot') || {}; // the Telegram assistant: who may use it and its invoice letter
 }
 
 /* ================= derived data ================= */
@@ -138,6 +138,7 @@ const mySeries = () => ((S.members[S.email] || {}).code || (OWNERS.includes(S.em
 function usedCodes(except){
   const used = new Set(Object.entries(S.members).filter(([e, x]) => e !== except && x.active !== false).map(([, x]) => (x.code || '').toUpperCase()));
   OWNERS.forEach(e => { if (e !== except && !S.members[e]) used.add(ownerLetter(e)); });
+  if (S.bot && S.bot.series) used.add(String(S.bot.series).toUpperCase()); // invoices recorded by voice
   return used;
 }
 const nextNo = () => Math.max((D.maxNoBy[mySeries()] || 0) + 1, parseInt(S.settings.invoiceStart, 10) || 1);
@@ -146,6 +147,7 @@ const prodLabel = (id, p) => { p = p || S.products[id]; return p ? [p.name, p.br
 function staffName(e){
   if (!e) return 'Unknown';
   if (e === 'imported') return 'Claude version';
+  if (String(e).startsWith('telegram:')){ const u = ((S.bot || {}).users || {})[String(e).slice(9)]; return `${(u && u.name) || 'Owner'} (by voice)`; }
   const m = S.members[e]; const n = (m && m.name) || String(e).split('@')[0];
   return e === S.email ? `${n} (you)` : n;
 }

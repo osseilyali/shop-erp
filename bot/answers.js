@@ -23,7 +23,7 @@ const W = {
     low: 'بضاعة قرّبت تخلص', noLow: 'ما في بضاعة ناقصة. ✅', left: 'باقي',
     recent: 'آخر المبيعات', paid: 'مدفوعة', partly: 'مدفوع قسم', unpaidOne: 'مش مدفوعة', voided: 'ملغاة',
     best: 'الأكثر مبيعاً', expList: 'المصاريف', noExp: 'ما في مصاريف',
-    recordLater: 'التسجيل بالصوت (بيع، مصروف، دفعة…) جايي بالمرحلة الجاية. هلّق فيك تسألني بس. سجّلها من التطبيق هالمرة. 🙏',
+    recordLater: 'بالصوت فيي سجّل بيع، مصروف، دفعة من زبون أو تسليم. هيدا (شراء من مورّد، منتج جديد، تغيير سعر…) سجّلو من التطبيق. 🙏',
     unclear: 'ما فهمت عليك منيح. جرّب تسأل مثلاً: «قدّيش بعنا اليوم؟» أو «قدّيش باقي برادات LG؟» أو «قدّيش عليه محمد؟»',
     heard: 'سمعت'
   },
@@ -41,7 +41,7 @@ const W = {
     low: 'Stock bas', noLow: 'Aucun produit en stock bas. ✅', left: 'reste',
     recent: 'Dernières ventes', paid: 'payée', partly: 'payée en partie', unpaidOne: 'impayée', voided: 'annulée',
     best: 'Meilleures ventes', expList: 'Dépenses', noExp: 'Aucune dépense',
-    recordLater: 'L’enregistrement par la voix (vente, dépense, paiement…) arrive à la prochaine étape. Pour l’instant je réponds seulement aux questions : enregistrez-le dans l’application. 🙏',
+    recordLater: 'Par la voix je peux enregistrer une vente, une dépense, un paiement de client ou une livraison. Pour le reste (achat fournisseur, nouveau produit, prix…), utilisez l’application. 🙏',
     unclear: 'Je n’ai pas bien compris. Essayez par exemple : « Combien on a vendu aujourd’hui ? », « Combien il reste de frigos LG ? » ou « Combien doit Mamadou ? »',
     heard: 'Entendu'
   }
@@ -60,7 +60,7 @@ W.en = {...W.fr,
   low: 'Low stock', noLow: 'Nothing is low. ✅', left: 'left',
   recent: 'Latest sales', paid: 'paid', partly: 'partly paid', unpaidOne: 'unpaid', voided: 'void',
   best: 'Best sellers', expList: 'Expenses', noExp: 'No expenses',
-  recordLater: 'Recording by voice (sales, expenses, payments…) comes in the next step. For now I only answer questions: please record it in the app. 🙏',
+  recordLater: 'By voice I can record a sale, an expense, a customer payment or a delivery. For anything else (supplier purchase, new product, price…), please use the app. 🙏',
   unclear: 'I didn’t quite get that. Try: “How much did we sell today?”, “How many LG fridges are left?” or “How much does Mamadou owe?”',
   heard: 'Heard'
 };

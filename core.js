@@ -2,6 +2,7 @@
 // No screens and no database here. makeCore(S) works on the records in S: one object per collection, keyed by id.
 'use strict';
 export const COLS = ['config','members','products','customers','suppliers','purchases','adjustments','sales','payments','expenses','accounts','transfers','equity','cashcounts','rates','debts','supdebts'];
+export const EXP_CATS = ['Rent','Salaries','Transport & fuel','Electricity & generator','Phone & internet','Taxes & fees','Repairs & maintenance','Meals','Other'];
 // Older records only say how they were paid; this maps them to the matching account.
 export const METHOD_ACC = {'Cash':'cash', 'Orange Money':'orange', 'MTN MoMo':'mtn', 'Bank transfer':'bank', 'Cheque':'bank'};
 
