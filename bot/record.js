@@ -1,11 +1,14 @@
 // Recording by voice: the AI's understanding becomes a draft that is checked like the app checks it, shown to the
 // owner as a card, and saved only when he taps ✅. Records are written exactly the way the app writes them.
-import { sum, r3, money, qtyFmt, todayStr, invNo, invNoS, EXP_CATS } from '../core.js';
+import { sum, r3, money, qtyFmt, fmtAcc, todayStr, invNo, invNoS, EXP_CATS } from '../core.js';
 import { esc, dayLabel, words, catFr, accFr } from './answers.js';
-import { findProduct, findCustomer } from './match.js';
+import { findProduct, findCustomer, findSupplier } from './match.js';
 
 const gnf = n => money(n).replace(/,/g, ' ');
 const qty = n => qtyFmt(n).replace(/,/g, ' ');
+const fa = (v, cur) => fmtAcc(v, cur).replace(/,/g, ' ');
+const r2 = v => Math.round(v * 100) / 100;
+const curAmt = (v, cur) => cur === 'USD' ? fa(v, 'USD') : `${qtyFmt(v).replace(/,/g, ' ')} ${cur}`;
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
 const prodName = p => [p.name, p.brand, p.sku].filter(Boolean).join(' · ');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
@@ -20,6 +23,17 @@ const R = {
     later: '🚚 البضاعة بتتسلّم بعدين', from: 'من', note: 'ملاحظة', owesNow: 'عليه هلّق', owesAfter: 'بعد الدفعة', creditAfter: 'بيصير إلو عندنا',
     left: 'بعد التسليم بيبقى', nothingLeft: 'بعد التسليم ما بيبقى شي ناطر', stockShort: (p, a) => `⚠️ ${p}: باقي ${a} بس بالمخزن`, belowCost: p => `⚠️ ${p}: السعر أقل من الكلفة`,
     marketCost: 'دفعت بالسوق',
+    purchase: 'شراء بضاعة', supPayment: 'دفعة لمورّد', transfer: 'تحويل بين الحسابات', receive: 'وصلت البضاعة', rateT: 'سعر الدولار',
+    newSup: 'مورّد جديد', noSup: 'بلا مورّد', inTransit: '🚢 بالطريق: ما بتنحسب بالمخزن لحتى توصل', arrivedNow: '📦 بتنزل عالمخزن', importT: 'Import',
+    rateLine: (cur, r, auto) => `سعر الصرف: 1 ${cur} = ${gnf(r)} GNF${auto ? ' (سعر اليوم)' : ''}`, needRate: cur => `قدّيش سعر الـ ${cur}؟ قول كم GNF بالـ 1 ${cur}.`,
+    goods: 'البضاعة', extrasT: 'مصاريف', notPaid: 'مش مدفوع', landed: 'الكلفة الواصلة', unitVsPrice: (p, c, pr) => `⚠️ ${p}: الكلفة ${c} أعلى من سعر البيع ${pr}`,
+    paidSup: 'دفعنا', weOweAfter: 'بيبقى علينا للمورّد', allCreditSup: 'كلّو دين علينا', tooMuchPaid: max => `المبلغ المدفوع أكتر من حق البضاعة (${max} GNF).`,
+    noCostPrice: p => `بقدّيش اشتريت ${esc(p)}؟ قول السعر.`, noItemsBuy: 'شو اشتريت؟ ما فهمت المنتج.',
+    noProductBuy: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، زيدو بالتطبيق (Stock) وبعدين ابعتلي الشراء من جديد.`,
+    chooseSupplier: q => `أيّا مورّد قصدك${q ? ` بـ «${esc(q)}»` : ''}؟`, newSupBtn: q => `➕ مورّد جديد: ${q}`, noSupplier: q => `ما لقيت مورّد «${esc(q)}».`,
+    weOweNow: 'علينا هلّق', oweNothing: q => `ما علينا شي لـ ${esc(q)}.`, tooMuchSup: (q, m) => `علينا لـ ${esc(q)} ${m} GNF بس.`, appliedTo: 'على', oldDebt: 'دين قديم',
+    whichFrom: 'من أيّا حساب طلعت المصاري؟', whichTo: 'لأيّا حساب فاتت المصاري؟', sameAcc: 'لازم يكونوا حسابين مختلفين.', receives: 'بيوصل', fee: 'عمولة', balAfter: 'بيصير فيه', negWarn: a => `⚠️ ${esc(a)} بيصير بالناقص`,
+    nothingTransit: 'ما في بضاعة بالطريق.', chooseTransit: 'أيّا شحنة وصلت؟', rateWas: 'كان',
     saved: no => `✅ تسجّل${no ? ` — facture ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', replaced: '✏️ تعدّلت، شوف البطاقة الجديدة تحت.', nothingWaiting: 'ما في شي ناطر تأكيد.', undone: no => `↩️ تراجعت${no ? ` — facture ${no} annulée` : ''}، ما عاد محسوب.`,
     already: 'هيدا تسجّل من قبل.', expired: 'خلص وقت هالتأكيد، ابعت الرسالة من جديد.', tooLate: 'ما بقى فيك تتراجع من هون، الغيه من التطبيق.', notYours: 'هيدا مش إلك.',
     noProduct: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، زيدو بالتطبيق (Stock) وبعدين ابعتلي البيعة من جديد.`, closeProduct: q => `ما في «${esc(q)}» بالظبط. هيدول الأقرب، كبوس على المنتج:`,
@@ -42,6 +56,17 @@ const R = {
     later: '🚚 Livraison plus tard', from: 'depuis', note: 'Note', owesNow: 'Doit maintenant', owesAfter: 'Après ce paiement', creditAfter: 'Avance du client',
     left: 'Reste à livrer après', nothingLeft: 'Plus rien à livrer après', stockShort: (p, a) => `⚠️ ${p} : seulement ${a} en stock`, belowCost: p => `⚠️ ${p} : prix sous le coût`,
     marketCost: 'payé au marché',
+    purchase: 'Achat de marchandise', supPayment: 'Paiement fournisseur', transfer: 'Transfert entre comptes', receive: 'Marchandise arrivée', rateT: 'Taux du dollar',
+    newSup: 'nouveau fournisseur', noSup: 'sans fournisseur', inTransit: '🚢 En transit : pas compté dans le stock avant l’arrivée', arrivedNow: '📦 Entre dans le stock', importT: 'Import',
+    rateLine: (cur, r, auto) => `Taux : 1 ${cur} = ${gnf(r)} GNF${auto ? ' (taux du jour)' : ''}`, needRate: cur => `Quel taux ? Combien de GNF pour 1 ${cur} ?`,
+    goods: 'Marchandise', extrasT: 'Frais', notPaid: 'non payé', landed: 'Coût de revient', unitVsPrice: (p, c, pr) => `⚠️ ${p} : coût ${c} au-dessus du prix de vente ${pr}`,
+    paidSup: 'Payé', weOweAfter: 'Reste dû au fournisseur', allCreditSup: 'Tout à crédit', tooMuchPaid: max => `Le montant payé dépasse la marchandise (${max} GNF).`,
+    noCostPrice: p => `À quel prix avez-vous acheté ${esc(p)} ? Dites-le.`, noItemsBuy: 'Qu’avez-vous acheté ? Je n’ai pas compris le produit.',
+    noProductBuy: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, ajoutez-le dans l’application (Stock), puis renvoyez-moi l’achat.`,
+    chooseSupplier: q => `Quel fournisseur${q ? ` pour « ${esc(q)} »` : ''} ?`, newSupBtn: q => `➕ Nouveau fournisseur : ${q}`, noSupplier: q => `Je ne trouve pas le fournisseur « ${esc(q)} ».`,
+    weOweNow: 'Dû maintenant', oweNothing: q => `Nous ne devons rien à ${esc(q)}.`, tooMuchSup: (q, m) => `Nous ne devons que ${m} GNF à ${esc(q)}.`, appliedTo: 'Pour', oldDebt: 'Ancienne dette',
+    whichFrom: 'De quel compte part l’argent ?', whichTo: 'Vers quel compte ?', sameAcc: 'Il faut deux comptes différents.', receives: 'reçoit', fee: 'Frais', balAfter: 'Solde après', negWarn: a => `⚠️ ${esc(a)} passe en négatif`,
+    nothingTransit: 'Aucune marchandise en transit.', chooseTransit: 'Quel envoi est arrivé ?', rateWas: 'avant',
     saved: no => `✅ Enregistré${no ? ` — facture ${no}` : ''}`, cancelled: '❌ Annulé, rien n’a été enregistré.', replaced: '✏️ Modifiée, voir la nouvelle carte en dessous.', nothingWaiting: 'Rien n’attend de confirmation.', undone: no => `↩️ Annulé${no ? ` — facture ${no} annulée` : ''}, plus compté.`,
     already: 'Déjà enregistré.', expired: 'Cette confirmation a expiré, renvoyez le message.', tooLate: 'Trop tard pour annuler ici : annulez-le dans l’application.', notYours: 'Ce n’est pas à vous.',
     noProduct: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, ajoutez-le dans l’application (Stock), puis renvoyez-moi la vente.`, closeProduct: q => `Pas exactement « ${esc(q)} ». Les plus proches, touchez le produit :`,
@@ -64,6 +89,17 @@ R.en = {...R.fr,
   newCust: 'new customer', walkin: 'walk-in', total: 'Total', discount: 'Discount', paidAll: 'Paid in full', paid: 'Paid', inAcc: 'into', credit: 'On credit', onCredit: 'All on credit',
   later: '🚚 Delivered later', from: 'from', note: 'Note', owesNow: 'Owes now', owesAfter: 'After this payment', creditAfter: 'Paid in advance',
   left: 'Left to deliver after', nothingLeft: 'Nothing left to deliver after', stockShort: (p, a) => `⚠️ ${p}: only ${a} in stock`, belowCost: p => `⚠️ ${p}: price below cost`, marketCost: 'paid at the market',
+  purchase: 'Goods bought', supPayment: 'Supplier payment', transfer: 'Transfer between accounts', receive: 'Goods arrived', rateT: 'Dollar rate',
+  newSup: 'new supplier', noSup: 'no supplier', inTransit: '🚢 In transit: not counted in stock until it arrives', arrivedNow: '📦 Goes into stock',
+  rateLine: (cur, r, auto) => `Rate: 1 ${cur} = ${gnf(r)} GNF${auto ? ' (today’s rate)' : ''}`, needRate: cur => `What rate? How many GNF for 1 ${cur}?`,
+  goods: 'Goods', extrasT: 'Costs', notPaid: 'not paid', landed: 'Landed cost', unitVsPrice: (p, c, pr) => `⚠️ ${p}: cost ${c} above the sale price ${pr}`,
+  paidSup: 'Paid', weOweAfter: 'Still owed to the supplier', allCreditSup: 'All on credit', tooMuchPaid: max => `The amount paid is more than the goods (${max} GNF).`,
+  noCostPrice: p => `What did you pay for ${esc(p)}? Say the price.`, noItemsBuy: 'What did you buy? I didn’t get the product.',
+  noProductBuy: q => `No “${esc(q)}” in stock. If it is a new product, add it in the app (Stock), then send me the purchase again.`,
+  chooseSupplier: q => `Which supplier${q ? ` for “${esc(q)}”` : ''}?`, newSupBtn: q => `➕ New supplier: ${q}`, noSupplier: q => `No supplier “${esc(q)}”.`,
+  weOweNow: 'Owed now', oweNothing: q => `We owe nothing to ${esc(q)}.`, tooMuchSup: (q, m) => `We only owe ${m} GNF to ${esc(q)}.`, appliedTo: 'For', oldDebt: 'Old debt',
+  whichFrom: 'Which account did the money leave?', whichTo: 'Into which account?', sameAcc: 'Pick two different accounts.', receives: 'receives', fee: 'Fee', balAfter: 'Balance after', negWarn: a => `⚠️ ${esc(a)} goes below zero`,
+  nothingTransit: 'No goods in transit.', chooseTransit: 'Which shipment arrived?', rateWas: 'was',
   saved: no => `✅ Saved${no ? ` — invoice ${no}` : ''}`, cancelled: '❌ Cancelled, nothing was saved.', replaced: '✏️ Changed, see the new card below.', nothingWaiting: 'Nothing is waiting for confirmation.', undone: no => `↩️ Undone${no ? ` — invoice ${no} voided` : ''}.`,
   already: 'Already saved.', expired: 'This confirmation expired; send the message again.', tooLate: 'Too late to undo here: void it in the app.', notYours: 'Not yours.',
   noProduct: q => `No “${esc(q)}” in stock. If it is a new product, add it in the app (Stock), then send me the sale again.`, closeProduct: q => `No exact “${esc(q)}”. The closest ones, tap the product:`,
@@ -87,6 +123,14 @@ function pickAccount(S, id){
   return (list.find(([k]) => k === 'cash') || list[0])[0];
 }
 const accName = (S, id) => accFr((S.accounts[id] || {}).name || '—');
+const accCur = (S, id) => (S.accounts[id] || {}).currency || 'GNF';
+const activeAccounts = S => Object.entries(S.accounts).filter(([, a]) => a.active !== false).sort((a, b) => ((a[1].order ?? 99) - (b[1].order ?? 99)) || String(a[1].name).localeCompare(String(b[1].name)));
+// any active account, dollars included (supplier payments and transfers); Cash box when he named none
+function pickAnyAccount(S, id){
+  if (id && S.accounts[id] && S.accounts[id].active !== false) return id;
+  return pickAccount(S, '');
+}
+const todayRate = D => (D.rate && +D.rate.rate) || 0;
 const validDate = (d, today) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= today ? d : today;
 const custLine = (S, c) => c.id ? esc(S.customers[c.id].name) : c.newName ? `${esc(c.newName)}` : '';
 
@@ -167,6 +211,143 @@ export function makeDraft(fn, args, ctx){
       ...items.map(i => `• ${esc(prodName(i))} × ${qty(i.qty)} × ${gnf(i.price)} = ${gnf(i.qty * i.price)}${i.special ? ` (${w.marketCost} ${gnf(i.qty * i.cost)} ${w.from} ${esc(accName(S, i.costAcc))})` : ''}`),
       discount ? `${w.discount}: −${gnf(discount)}` : '', `${w.total}: <b>${gnf(total)} GNF</b>`, payLine, deliverLater ? w.later : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine, ...warns].filter(Boolean).join('\n');
     return {ok: true, kind: 'sale', lang, plan, text};
+  }
+
+  if (fn === 'record_purchase'){
+    const raw = Array.isArray(args.items) ? args.items : [];
+    if (!raw.length) return fail(w.noItemsBuy);
+    // the supplier: known, new (named but not found), or none
+    const sname = String(args.supplier_name || '').trim().slice(0, 80);
+    let supplier = {};
+    if (args.supplier_new && sname) supplier = {newName: sname};
+    else if (args.supplier_id || sname){
+      const fs = findSupplier(S, {id: args.supplier_id, name: sname}, aliases.suppliers);
+      if (fs.options) return ask('supplier', sname, w.chooseSupplier(sname), [...fs.options.map(k => ({label: S.suppliers[k].name, set: {supplier_id: k}})), ...(sname ? [{label: w.newSupBtn(sname), set: {supplier_new: true}}] : [])]);
+      supplier = fs.id ? {id: fs.id} : sname ? {newName: sname} : {};
+    }
+    const currency = ['GNF', 'USD', 'EUR', 'CNY', 'AED'].includes(args.currency) ? args.currency : 'GNF', fx = currency !== 'GNF';
+    const kind = args.kind === 'import' ? 'import' : 'market';
+    const status = args.arrived === true ? 'received' : args.arrived === false ? 'ordered' : kind === 'import' ? 'ordered' : 'received';
+    let rate = 1, autoRate = false;
+    if (fx){ rate = n(args.rate) > 0 ? n(args.rate) : currency === 'USD' ? todayRate(D) : 0; autoRate = !(n(args.rate) > 0); if (!(rate > 0)) return fail(w.needRate(currency)); }
+    const lines = [];
+    for (const [idx, it] of raw.entries()){
+      const fp = findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query}, aliases.products);
+      if (fp.options) return ask('product', it.product_query, (fp.partial ? w.closeProduct : w.chooseProduct)(it.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})));
+      if (!fp.id) return fail(w.noProductBuy(it.product_query || it.product_id || ''));
+      const p = S.products[fp.id], q = n(it.qty); if (!(q > 0)) return fail(w.badQty(prodName(p)));
+      let price = n(it.unit_price);
+      if (!(price > 0) && n(it.line_total) > 0) price = n(it.line_total) / q;
+      if (!(price > 0) && !fx) price = +p.cost || 0;
+      if (!(price > 0)) return fail(w.noCostPrice(prodName(p)));
+      lines.push({productId: fp.id, qty: r3(q), price: fx ? r2(price) : Math.round(price)});
+    }
+    const extras = (Array.isArray(args.extras) ? args.extras : []).filter(x => n(x.amount) > 0).map(x => ({label: String(x.label || '').trim().slice(0, 60) || 'Other cost', amount: Math.round(n(x.amount)), accountId: x.not_paid ? '' : pickAccount(S, x.account_id)}));
+    const c = ctx.core.purchaseCalc({currency, rate, lines, extras, payments: {}});
+    // what is paid to the supplier now, in the paying account's currency and in GNF (as the app's purchase form)
+    const payAcc = pickAnyAccount(S, args.account_id), usd = accCur(S, payAcc) === 'USD';
+    const part = args.paid_in_full === false || (args.paid_amount != null && args.paid_amount !== '' && !args.paid_in_full);
+    let pr = 0;
+    if (usd){ pr = n(args.pay_rate) > 0 ? n(args.pay_rate) : currency === 'USD' ? rate : todayRate(D); if (!(pr > 0)) return fail(w.needRate('USD')); }
+    let accAmt, gnfAmt;
+    if (part){ accAmt = Math.max(0, n(args.paid_amount) || 0); if (usd) accAmt = r2(accAmt); else accAmt = Math.round(accAmt); gnfAmt = usd ? Math.round(accAmt * pr) : accAmt; }
+    else if (!usd){ accAmt = gnfAmt = Math.round(c.goods); }
+    else { accAmt = currency === 'USD' ? r2(sum(lines, l => l.qty * l.price)) : r2(c.goods / pr); gnfAmt = Math.round(c.goods); }
+    if (gnfAmt > c.goods + 0.5) return fail(w.tooMuchPaid(gnf(c.goods)));
+    const payment = accAmt > 0 ? {amount: Math.round(gnfAmt), ...(usd ? {fxAmount: accAmt, rate: pr} : {}), accountId: payAcc} : null;
+    const plan = {supplier, kind, currency, rate, status, lines, extras, payment, ref: String(args.ref || '').trim().slice(0, 60), date, note: String(args.note || '').slice(0, 200)};
+    const owed = c.goods - (payment ? payment.amount : 0), warns = [];
+    c.lines.forEach((l, i) => { const p = S.products[lines[i].productId]; if (+p.price > 0 && l.unit > +p.price) warns.push(w.unitVsPrice(esc(prodName(p)), gnf(l.unit), gnf(p.price))); });
+    const who = supplier.id ? `🏪 ${esc(S.suppliers[supplier.id].name)}` : supplier.newName ? `🏪 ${esc(supplier.newName)} (${w.newSup})` : `🏪 ${w.noSup}`;
+    const payLine = !payment ? `${w.allCreditSup}: <b>${gnf(c.goods)}</b>`
+      : `${w.paidSup}: ${usd ? `${fa(payment.fxAmount, 'USD')} × ${gnf(pr)} = ` : ''}${gnf(payment.amount)} ${w.from} ${esc(accName(S, payAcc))}${owed > 0.5 ? ` · ${w.weOweAfter}: <b>${gnf(owed)}</b>` : ''}`;
+    const text = [`📦 <b>${w.purchase}</b>${kind === 'import' ? ' · Import' : ''} — ${w.confirm}`, who,
+      ...lines.map((l, i) => `• ${esc(prodName(S.products[l.productId]))} × ${qty(l.qty)} × ${fx ? curAmt(l.price, currency) : gnf(l.price)} = ${gnf(c.lines[i].goods)}`),
+      fx ? w.rateLine(currency, rate, autoRate) : '',
+      ...extras.map(x => `+ ${esc(x.label)}: ${gnf(x.amount)} ${x.accountId ? `${w.from} ${esc(accName(S, x.accountId))}` : `(${w.notPaid})`}`),
+      `${w.goods}: <b>${gnf(c.goods)} GNF</b>${extras.length ? ` · ${w.landed}: <b>${gnf(c.landed)} GNF</b>` : ''}`, payLine,
+      status === 'ordered' ? w.inTransit : '', plan.ref ? `Réf. ${esc(plan.ref)}` : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine, ...warns].filter(Boolean).join('\n');
+    return {ok: true, kind: 'purchase', lang, plan, text};
+  }
+
+  if (fn === 'record_supplier_payment'){
+    const amount = n(args.amount); if (!(amount > 0)) return fail(w.badAmount);
+    const sname = String(args.supplier_name || '').trim();
+    const fs = findSupplier(S, {id: args.supplier_id, name: sname}, aliases.suppliers);
+    if (fs.options) return ask('supplier', sname, w.chooseSupplier(sname), fs.options.map(k => ({label: S.suppliers[k].name, set: {supplier_id: k}})));
+    if (!fs.id) return fail(w.noSupplier(sname));
+    const sid = fs.id, sup = S.suppliers[sid], accountId = pickAnyAccount(S, args.account_id), usd = accCur(S, accountId) === 'USD';
+    let rate = 0;
+    if (usd){ rate = n(args.rate) > 0 ? n(args.rate) : todayRate(D); if (!(rate > 0)) return fail(w.needRate('USD')); }
+    const total = usd ? Math.round(amount * rate) : Math.round(amount);
+    // what is owed: old debts first, then unpaid purchases, oldest first (as the app offers them); a named purchase goes first
+    const olds = D.supDebts.filter(d => d.supplierId === sid && d.balance > 0.5).sort((a, b) => String(a.date).localeCompare(String(b.date))).map(d => ({col: 'supdebts', id: d.id, bal: d.balance, label: `${w.oldDebt}${d.note ? ' · ' + d.note : ''}`}));
+    let buys = Object.entries(S.purchases).filter(([pid, p]) => p.supplierId === sid && D.pc[pid] && D.pc[pid].balance > 0.5).sort((a, b) => String(a[1].date).localeCompare(String(b[1].date))).map(([pid, p]) => ({col: 'purchases', id: pid, bal: D.pc[pid].balance, label: `${p.ref || (p.kind === 'import' ? 'Import' : w.purchase)} · ${dayLabel(p.date, wd)}`, ref: p.ref || ''}));
+    let targets = [...olds, ...buys];
+    const refQ = norm(args.ref);
+    if (refQ){ const hit = targets.filter(t => t.ref && norm(t.ref).includes(refQ)); targets = [...hit, ...targets.filter(t => !hit.includes(t))]; }
+    const owed = sum(targets, t => t.bal);
+    if (owed <= 0.5) return fail(w.oweNothing(sup.name));
+    if (total > owed + 0.5) return fail(w.tooMuchSup(sup.name, gnf(owed)));
+    let rest = total; const parts = [];
+    for (const t of targets){ if (rest <= 0.5) break; const take = Math.min(rest, Math.round(t.bal)); parts.push({col: t.col, id: t.id, amount: take, label: t.label}); rest -= take; }
+    if (rest > 0.5) parts[parts.length - 1].amount += rest;
+    if (usd){ let left = r2(amount); parts.forEach((pt, i) => { pt.fx = i === parts.length - 1 ? r2(left) : r2(amount * pt.amount / total); left -= pt.fx; }); }
+    const plan = {supplierId: sid, accountId, usd, rate, parts: parts.map(({col, id, amount, fx}) => ({col, id, amount, ...(usd ? {fx} : {})})), date, note: String(args.note || '').slice(0, 200)};
+    const text = [`💸 <b>${w.supPayment}</b> — ${w.confirm}`, `🏪 ${esc(sup.name)}`,
+      `<b>${usd ? `${fa(r2(amount), 'USD')} × ${gnf(rate)} = ` : ''}${gnf(total)} GNF</b> ${w.from} ${esc(accName(S, accountId))}`,
+      ...parts.map(pt => `• ${w.appliedTo} ${esc(pt.label)}: ${gnf(pt.amount)}`),
+      `${w.weOweNow}: ${gnf(owed)} → ${w.owesAfter}: <b>${gnf(owed - total)}</b>`, plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
+    return {ok: true, kind: 'supplier_payment', lang, plan, text};
+  }
+
+  if (fn === 'record_transfer'){
+    const accs = activeAccounts(S), ok_ = id => id && S.accounts[id] && S.accounts[id].active !== false;
+    const from = ok_(args.from_account_id) ? args.from_account_id : '', to = ok_(args.to_account_id) ? args.to_account_id : '';
+    const label = k => `${accFr(S.accounts[k].name)}${accCur(S, k) === 'USD' ? ' (USD)' : ''}`;
+    if (!from) return ask('from', '', w.whichFrom, accs.filter(([k]) => k !== to).map(([k]) => ({label: label(k), set: {from_account_id: k}})));
+    if (!to) return ask('to', '', w.whichTo, accs.filter(([k]) => k !== from).map(([k]) => ({label: label(k), set: {to_account_id: k}})));
+    if (from === to) return fail(w.sameAcc);
+    const cf = accCur(S, from), ct = accCur(S, to), fx = cf !== ct;
+    let amount = n(args.amount); if (!(amount > 0)) return fail(w.badAmount);
+    amount = cf === 'USD' ? r2(amount) : Math.round(amount);
+    let rate = 0, autoRate = false;
+    if (fx){ rate = n(args.rate) > 0 ? n(args.rate) : todayRate(D); autoRate = !(n(args.rate) > 0); if (!(rate > 0)) return fail(w.needRate('USD')); }
+    const toAmount = !fx ? amount : cf === 'GNF' ? r2(amount / rate) : Math.round(amount * rate);
+    const fee = Math.max(0, cf === 'USD' ? r2(n(args.fee) || 0) : Math.round(n(args.fee) || 0));
+    const after = ((D.acc[from] || {}).bal || 0) - amount - fee;
+    const plan = {from, to, amount, toAmount, rate: fx ? rate : 0, fee, date, note: String(args.note || '').slice(0, 200)};
+    const text = [`🔁 <b>${w.transfer}</b> — ${w.confirm}`, `${esc(accName(S, from))} → ${esc(accName(S, to))}`,
+      `<b>${fa(amount, cf)}</b>${fx ? ` · ${esc(accName(S, to))} ${w.receives} <b>${fa(toAmount, ct)}</b>` : ''}`, fx ? w.rateLine('USD', rate, autoRate) : '',
+      fee ? `${w.fee}: ${fa(fee, cf)}` : '', `${esc(accName(S, from))} — ${w.balAfter}: ${fa(after, cf)}`, after < 0 ? w.negWarn(accName(S, from)) : '',
+      plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
+    return {ok: true, kind: 'transfer', lang, plan, text};
+  }
+
+  if (fn === 'receive_purchase'){
+    let transit = Object.entries(S.purchases).filter(([, p]) => p.status !== 'received').sort((a, b) => String(a[1].date).localeCompare(String(b[1].date)));
+    if (args.purchase_id) transit = transit.filter(([k]) => k === args.purchase_id);
+    else {
+      const sname = String(args.supplier_name || '').trim();
+      if (args.supplier_id || sname){ const fs = findSupplier(S, {id: args.supplier_id, name: sname}, aliases.suppliers); const ids = fs.id ? [fs.id] : fs.options || []; if (ids.length) transit = transit.filter(([, p]) => ids.includes(p.supplierId)); }
+      const refQ = norm(args.ref); if (refQ){ const hit = transit.filter(([, p]) => norm(p.ref).includes(refQ)); if (hit.length) transit = hit; }
+    }
+    if (!transit.length) return fail(w.nothingTransit);
+    const lbl = ([, p]) => `${p.ref || (p.kind === 'import' ? 'Import' : w.purchase)} · ${(S.suppliers[p.supplierId] || {}).name || w.noSup} · ${dayLabel(p.date, wd)}`;
+    if (transit.length > 1) return ask('purchase', '', w.chooseTransit, transit.slice(0, 6).map(e => ({label: lbl(e), set: {purchase_id: e[0]}})));
+    const [pid, p] = transit[0];
+    const plan = {purchaseId: pid, date: date < p.date ? p.date : date};
+    const text = [`📦 <b>${w.receive}</b> — ${w.confirm}`, `🏪 ${esc(lbl(transit[0]))}`,
+      ...(p.lines || []).map(l => `• ${esc(S.products[l.productId] ? prodName(S.products[l.productId]) : '?')} × ${qty(+l.qty || 0)}`), w.arrivedNow, dateLine].filter(Boolean).join('\n');
+    return {ok: true, kind: 'receive', lang, plan, text};
+  }
+
+  if (fn === 'record_rate'){
+    const rate = Math.round(n(args.rate) * 100) / 100; if (!(rate > 0)) return fail(w.badAmount);
+    const prev = S.rates[date], was = prev && +prev.rate ? +prev.rate : todayRate(D);
+    const plan = {date, rate};
+    const text = [`💱 <b>${w.rateT}</b> — ${w.confirm}`, `1 USD = <b>${gnf(rate)} GNF</b>${was ? ` (${w.rateWas} ${gnf(was)})` : ''}`, dateLine].filter(Boolean).join('\n');
+    return {ok: true, kind: 'rate', lang, plan, text};
   }
 
   if (fn === 'record_delivery'){
@@ -256,15 +437,66 @@ export function buildWrites(kind, plan, ctx, by){
     undo.push({col: 'sales', id: s.id, delivery: did});
     return {writes, undo, label: invNoS(s)};
   }
+  if (kind === 'purchase'){
+    let supplierId = plan.supplier.id || null;
+    if (supplierId && !S.suppliers[supplierId]) throw new Error('supplier gone');
+    if (!supplierId && plan.supplier.newName){
+      supplierId = uid();
+      writes.push({col: 'suppliers', id: supplierId, data: {name: plan.supplier.newName, phone: '', kind: plan.kind, location: '', note: 'Added by voice (Telegram)', editedAt: at}});
+    }
+    for (const l of plan.lines) if (!S.products[l.productId]) throw new Error('product gone');
+    const payments = plan.payment ? {[uid()]: {...plan.payment, method: (S.accounts[plan.payment.accountId] || {}).name || 'Cash', date: plan.date || today, note: 'Paid with the purchase', by, at}} : {};
+    const id = uid(), date = plan.date || today;
+    writes.push({col: 'purchases', id, data: {date, ref: plan.ref || '', supplierId, kind: plan.kind, currency: plan.currency, rate: plan.currency === 'GNF' ? 1 : plan.rate,
+      status: plan.status, receivedDate: plan.status === 'received' ? date : '', lines: plan.lines, extras: plan.extras.map(x => ({label: x.label, amount: x.amount, accountId: x.accountId || '', paidDate: ''})),
+      payments, note: plan.note || '', by, createdAt: at, editedAt: at, via: 'telegram'}, mustNotExist: true});
+    undo.push({col: 'purchases', id, del: true});
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'supplier_payment'){
+    for (const pt of plan.parts){
+      const left = pt.col === 'purchases' ? (D.pc[pt.id] || {}).balance : ((D.supDebts.find(d => d.id === pt.id) || {}).balance);
+      if (!(left + 0.5 >= pt.amount)) throw new Error('already paid');
+      const key = uid();
+      writes.push({col: pt.col, id: pt.id, data: {payments: {[key]: {amount: pt.amount, ...(plan.usd ? {fxAmount: pt.fx, rate: plan.rate} : {}), accountId: plan.accountId, method: (S.accounts[plan.accountId] || {}).name || 'Cash', date: plan.date || today, note: plan.note || '', by, at}}}, paths: [['payments', key]]});
+      undo.push({col: pt.col, id: pt.id, field: 'payments', key});
+    }
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'transfer'){
+    if (!S.accounts[plan.from] || !S.accounts[plan.to]) throw new Error('account gone');
+    const id = uid();
+    writes.push({col: 'transfers', id, data: {date: plan.date || today, from: plan.from, to: plan.to, amount: plan.amount, toAmount: plan.toAmount, rate: plan.rate || 0, fee: plan.fee || 0, note: plan.note || '', by, at, via: 'telegram'}, mustNotExist: true});
+    undo.push({col: 'transfers', id});
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'receive'){
+    const p = S.purchases[plan.purchaseId];
+    if (!p) throw new Error('purchase gone');
+    if (p.status === 'received') throw new Error('already received');
+    writes.push({col: 'purchases', id: plan.purchaseId, data: {status: 'received', receivedDate: plan.date || today, editedAt: at}, paths: [['status'], ['receivedDate'], ['editedAt']]});
+    undo.push({col: 'purchases', id: plan.purchaseId, restore: {status: p.status || 'ordered', receivedDate: p.receivedDate || ''}});
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'rate'){
+    const prev = S.rates[plan.date];
+    writes.push({col: 'rates', id: plan.date, data: {date: plan.date, rate: plan.rate, by, at, via: 'telegram'}, paths: [['date'], ['rate'], ['by'], ['at'], ['via']]});
+    undo.push({col: 'rates', id: plan.date, restore: prev ? {date: prev.date || plan.date, rate: +prev.rate || 0, by: prev.by || '', at: prev.at || '', via: prev.via || ''} : {rate: 0}});
+    return {writes, undo, label: ''};
+  }
   throw new Error('unknown record');
 }
 
 // Undo = void, the way the app voids (nothing is deleted).
 export function undoWrites(undo, by){
   const at = new Date().toISOString();
-  return undo.map(u => u.delivery
-    ? {col: u.col, id: u.id, data: {deliveries: {[u.delivery]: {void: true, voidAt: at, voidBy: by}}}, paths: [['deliveries', u.delivery, 'void'], ['deliveries', u.delivery, 'voidAt'], ['deliveries', u.delivery, 'voidBy']]}
-    : {col: u.col, id: u.id, data: {void: true, voidAt: at, voidBy: by}, paths: [['void'], ['voidAt'], ['voidBy']]});
+  return undo.map(u => {
+    const field = u.delivery ? 'deliveries' : u.field, key = u.delivery || u.key;
+    if (field) return {col: u.col, id: u.id, data: {[field]: {[key]: {void: true, voidAt: at, voidBy: by}}}, paths: [[field, key, 'void'], [field, key, 'voidAt'], [field, key, 'voidBy']]};
+    if (u.del) return {col: u.col, id: u.id, data: {deleted: true, deletedAt: at, deletedBy: by}, paths: [['deleted'], ['deletedAt'], ['deletedBy']]}; // purchases are removed, as in the app
+    if (u.restore) return {col: u.col, id: u.id, data: u.restore, paths: Object.keys(u.restore).map(k => [k])};
+    return {col: u.col, id: u.id, data: {void: true, voidAt: at, voidBy: by}, paths: [['void'], ['voidAt'], ['voidBy']]};
+  });
 }
 
 // Apply a tapped choice to the AI's answer, so the draft can be made again.
@@ -274,5 +506,8 @@ export function applyChoice(args, set){
   if (set.customer_id){ a.customer_id = set.customer_id; delete a.customer_new; }
   if (set.customer_new) a.customer_new = true;
   if (set.invoice_no) a.invoice_no = set.invoice_no;
+  if (set.supplier_id){ a.supplier_id = set.supplier_id; delete a.supplier_new; }
+  if (set.supplier_new) a.supplier_new = true;
+  for (const k of ['purchase_id', 'from_account_id', 'to_account_id']) if (set[k]) a[k] = set[k];
   return a;
 }

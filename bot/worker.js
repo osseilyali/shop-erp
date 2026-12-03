@@ -13,7 +13,7 @@ import { makeCore, todayStr } from '../core.js';
 import { loadRecords, asState, mergeDoc, getDoc, commit, Conflict } from './firestore.js';
 import { makeDraft, buildWrites, undoWrites, rwords, applyChoice } from './record.js';
 import { keyOf, hasOwnWords } from './match.js';
-import { understand as geminiUnderstand } from './gemini.js';
+import { understand as geminiUnderstand, RECORDS } from './gemini.js';
 import { understandWithClaude } from './claude.js';
 import { answer, words, esc, rtlSafe } from './answers.js';
 
@@ -22,7 +22,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 10';
+const BOT_VERSION = '2026-12-03 · 11';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -42,6 +42,9 @@ const HELP = {
 • «دفعت 150 ألف نقل من الصندوق»
 • «كريم دفع 500 ألف على أورانج موني»
 • «كريم أخد البرّاد اللي كان ناطر»
+• «اشتريت 10 حنفيات من Sharp market بـ 55 ألف، دفعت نصّن»
+• «دفعت لـ Sharp market 2 مليون» أو «حطّيت 10 مليون من الصندوق بالبنك»
+• «صرّفت 500 دولار بـ 8700» أو «وصل الكونتينر MSKU»
 قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
 • « Combien on a vendu aujourd’hui ? » ou « Quel bénéfice ce mois-ci ? »
@@ -54,6 +57,9 @@ Et vous pouvez enregistrer :
 • « Dépense : transport 150 000 depuis la caisse »
 • « Karim a payé 500 000 sur Orange Money »
 • « Karim a récupéré le frigo qui attendait »
+• « J’ai acheté 10 robinets chez Sharp market à 55 000, payé la moitié »
+• « J’ai payé 2 millions à Sharp market » ou « 10 millions de la caisse à la banque »
+• « J’ai changé 500 dollars à 8 700 » ou « Le conteneur MSKU est arrivé »
 Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };
 const LOCKED = '🔒 هيدا البوت خاص بالمحل. ابعت /start مع رمز الدخول.\n🔒 Bot privé. Envoyez /start suivi du code d’accès.';
@@ -120,7 +126,7 @@ export async function handle(update, env, origin = ''){
     if (!waiting) return send(env, chat, heard + w.nothingWaiting, replyTo);
     return send(env, chat, heard + (await closeCard(env, waiting, 'cancelled', w.cancelled) ? w.cancelled : w.already), replyTo);
   }
-  if (/^record_(sale|expense|payment|delivery)$/.test(r.name)){
+  if (RECORDS.includes(r.name)){
     const args = r.args || {}, d = makeDraft(r.name, args, {S, D, core, today: todayStr(), aliases: aliasesOf(cols)});
     // a correction to the waiting card: the old card is closed once the new one is ready (a failed one leaves it as it was)
     const replaces = waiting && args.edits_card ? waiting : null;
@@ -204,9 +210,9 @@ export async function handleButton(cb, env){
       const opt = (d.ask && d.ask.options || [])[+pick];
       if (!opt) return answerCb();
       const args = applyChoice(d.args, opt.set), key = keyOf(d.ask.query), learn = [];
-      const group = opt.set.product_id ? 'products' : opt.set.customer_id ? 'customers' : '';
+      const group = opt.set.product_id ? 'products' : opt.set.customer_id ? 'customers' : opt.set.supplier_id ? 'suppliers' : '';
       if (key && key.length <= 80 && group && hasOwnWords(asState(cols), d.ask.query, group)){
-        learn.push({col: 'config', id: 'bot', data: {aliases: {[group]: {[key]: opt.set.product_id || opt.set.customer_id}}}, paths: [['aliases', group, key]]});
+        learn.push({col: 'config', id: 'bot', data: {aliases: {[group]: {[key]: opt.set.product_id || opt.set.customer_id || opt.set.supplier_id}}}, paths: [['aliases', group, key]]});
       }
       const S = asState(cols), core = makeCore(S), D = core.derive();
       const aliases = aliasesOf(cols);

@@ -84,13 +84,15 @@ export function findProduct(S, {id, candidates, query}, aliases = {}){
   return d;
 }
 
-export function findCustomer(S, {id, name}, aliases = {}){
-  if (id && S.customers[id]) return {id};
+export const findCustomer = (S, q, aliases) => findPerson(S.customers || {}, q, aliases);
+export const findSupplier = (S, q, aliases) => findPerson(S.suppliers || {}, q, aliases);
+function findPerson(people, {id, name}, aliases = {}){
+  if (id && people[id]) return {id};
   const learned = aliases[keyOf(name)];
-  if (learned && S.customers[learned]) return {id: learned};
+  if (learned && people[learned]) return {id: learned};
   const qt = tokens(name);
   if (!qt.length) return {};
-  const ranked = Object.entries(S.customers || {}).map(([k, c]) => ({id: k, s: score(qt, tokens(`${c.name} ${c.phone || ''}`)), exact: strip(c.name).trim() === strip(name).trim()})).filter(r => r.s >= 0.5).sort((x, y) => (y.exact - x.exact) || (y.s - x.s));
+  const ranked = Object.entries(people).map(([k, c]) => ({id: k, s: score(qt, tokens(`${c.name} ${c.phone || ''}`)), exact: strip(c.name).trim() === strip(name).trim()})).filter(r => r.s >= 0.5).sort((x, y) => (y.exact - x.exact) || (y.s - x.s));
   if (ranked.length && ranked[0].exact && !(ranked[1] && ranked[1].exact)) return {id: ranked[0].id};
   return decide(ranked);
 }
@@ -99,6 +101,7 @@ export function findCustomer(S, {id, name}, aliases = {}){
 // or a first name shared by several customers are never tied to one choice, so the bot keeps asking for those.
 export function hasOwnWords(S, query, group){
   const vocab = new Set();
-  for (const x of Object.values((group === 'customers' ? S.customers : S.products) || {})) for (const t of tokens(group === 'customers' ? `${x.name} ${x.phone || ''}` : `${x.name} ${x.brand || ''} ${x.sku || ''} ${x.category || ''}`)) vocab.add(t);
+  const people = group === 'customers' || group === 'suppliers';
+  for (const x of Object.values(S[group] || {})) for (const t of tokens(people ? `${x.name} ${x.phone || ''}` : `${x.name} ${x.brand || ''} ${x.sku || ''} ${x.category || ''}`)) vocab.add(t);
   return tokens(query).some(t => !vocab.has(t));
 }

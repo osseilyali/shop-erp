@@ -11,8 +11,10 @@ const COMMON = {
   heard: S_('What the owner said, word for word: Arabic words in Arabic script, but names of people, products and brands in Latin letters with French spelling (Mamadou, Frigo Samsung), and every number as digits with spaces (3 000 000, 2).'),
   lang: S_('Language to answer in: "ar" if he spoke mostly Arabic (even with French words), "fr" if French, "en" if English.', {enum: ['ar', 'fr', 'en']})
 };
+// Everything the bot can record (each one shows a card and waits for ✅).
+export const RECORDS = ['record_sale', 'record_expense', 'record_payment', 'record_delivery', 'record_purchase', 'record_supplier_payment', 'record_transfer', 'receive_purchase', 'record_rate'];
 const EDITS = {edits_card: {type: 'BOOLEAN', description: 'true when this message changes the card that is waiting for his ✅ (then give ALL the arguments, with the change applied); false or empty for a new, separate record.'}};
-const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...(/^record_(sale|expense|payment|delivery)$/.test(name) ? EDITS : {}), ...COMMON}, required: [...required, 'heard', 'lang']}});
+const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...(RECORDS.includes(name) ? EDITS : {}), ...COMMON}, required: [...required, 'heard', 'lang']}});
 
 export const TOOLS = [
   fn('report', 'Sales, cost, gross profit, expenses and net profit for a period ("how much did we sell / earn today, this month…").', PERIOD, ['period']),
@@ -75,7 +77,58 @@ export const TOOLS = [
     }, required: ['qty']}},
     date: S_('YYYY-MM-DD if not today.'), note: S_('Who collected it, truck…')
   }),
-  fn('record_request', 'He wants to record or change something the bot cannot do by voice: a purchase from a supplier, a new product, a price change, stock correction, money transfer… ', {what: S_('What he wanted to record, in a few words.')}),
+  fn('record_purchase', 'He BOUGHT goods for the shop from a supplier or the market ("اشتريت…", "جبت بضاعة…", "j\'ai acheté…"), or ordered an import (container). Use only what he said.', {
+    supplier_id: S_('Id from the SUPPLIERS list if he named a known supplier.'),
+    supplier_name: S_('The supplier name in Latin letters, French spelling, if he said one (also for a new supplier).'),
+    items: {type: 'ARRAY', description: 'One entry per product bought.', items: {type: 'OBJECT', properties: {
+      product_id: S_('Id from the PRODUCTS list when one product is clearly meant. Empty if unsure.'),
+      candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'When several products could be meant, their ids (up to 6), best first.'},
+      product_query: S_('The product words in Latin letters, French spelling (never Arabic script).'),
+      qty: {type: 'NUMBER', description: 'How many.'},
+      unit_price: {type: 'NUMBER', description: 'Price of ONE unit, in the purchase currency, if he said it.'},
+      line_total: {type: 'NUMBER', description: 'Price for the whole quantity, in the purchase currency, if he said a total instead.'}
+    }, required: ['qty']}},
+    currency: S_('Currency of the supplier prices: GNF unless he says dollars ("دولار", "$"), euros, yuan or dirhams.', {enum: ['GNF', 'USD', 'EUR', 'CNY', 'AED']}),
+    rate: {type: 'NUMBER', description: 'Exchange rate he said: GNF for 1 unit of the currency (e.g. 8650). Empty if he did not say.'},
+    kind: S_('"import" for a container / shipment from abroad, "market" for goods bought locally (default).', {enum: ['market', 'import']}),
+    arrived: {type: 'BOOLEAN', description: 'False if the goods are still on the way (in transit); true if they are in the shop. Leave empty if he did not say.'},
+    extras: {type: 'ARRAY', description: 'Extra costs in GNF he named: transport, porters, freight, customs, transit agent…', items: {type: 'OBJECT', properties: {
+      label: S_('What the cost is, in French or English (Transport, Loading & porters, Sea freight, Customs duties, Transit agent, Port & handling, Transport to shop…).'),
+      amount: {type: 'NUMBER', description: 'Amount in GNF.'},
+      account_id: S_('Id from ACCOUNTS (GNF) it was paid from; Cash box if he does not say.'),
+      not_paid: {type: 'BOOLEAN', description: 'True if this cost is not paid yet.'}
+    }, required: ['amount']}},
+    paid_in_full: {type: 'BOOLEAN', description: 'True if he paid the supplier everything, or said nothing about payment.'},
+    paid_amount: {type: 'NUMBER', description: 'What he paid the supplier now when not everything, in the currency of the account he paid from: 0 for "دين / à crédit / ما دفعت".'},
+    account_id: S_('Id from ACCOUNTS he paid the supplier from (Cash box unless he names another; the dollar account if he paid in dollars).'),
+    pay_rate: {type: 'NUMBER', description: 'Only when paid from a dollar account and he said the rate for that payment.'},
+    ref: S_('Invoice, BL or container number if he said one.'),
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
+  }, ['items']),
+  fn('record_supplier_payment', 'He PAID a supplier money the shop owed ("دفعت لـ…", "j\'ai payé le fournisseur…").', {
+    supplier_id: S_('Id from the SUPPLIERS list.'), supplier_name: S_('The supplier name in Latin letters, French spelling.'),
+    amount: {type: 'NUMBER', description: 'Amount, in the currency of the account he paid from (dollars if from the dollar account).'},
+    account_id: S_('Id from ACCOUNTS he paid from (Cash box unless he says otherwise).'),
+    rate: {type: 'NUMBER', description: 'Only when paid in dollars and he said the rate.'},
+    ref: S_('The purchase reference or container number if he named which purchase he is paying.'),
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
+  }, ['amount']),
+  fn('record_transfer', 'He MOVED money between two of the shop\'s accounts: cash to bank, bank to cash, Orange Money, or CHANGED dollars to francs / francs to dollars.', {
+    from_account_id: S_('Id from ACCOUNTS the money left.'), to_account_id: S_('Id from ACCOUNTS the money went into.'),
+    amount: {type: 'NUMBER', description: 'Amount taken out, in the currency of the account it left.'},
+    rate: {type: 'NUMBER', description: 'GNF for 1 USD, only when the two accounts have different currencies and he said a rate.'},
+    fee: {type: 'NUMBER', description: 'A withdrawal or bank fee, in the currency of the account the money left, if he said one.'},
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
+  }, ['amount']),
+  fn('receive_purchase', 'Goods that were ON THE WAY (an import / container in transit) ARRIVED at the shop ("وصل الكونتينر", "l\'import est arrivé").', {
+    supplier_id: S_('Id from the SUPPLIERS list if he named the supplier.'), supplier_name: S_('Supplier name he said.'),
+    ref: S_('Container or reference number if he said one.'),
+    date: S_('YYYY-MM-DD if it arrived another day.')
+  }),
+  fn('record_rate', 'He gives today\'s DOLLAR RATE to use ("الدولار اليوم بـ 8700", "le dollar est à 8700").', {
+    rate: {type: 'NUMBER', description: 'GNF for 1 USD.'}, date: S_('YYYY-MM-DD if not today.')
+  }, ['rate']),
+  fn('record_request', 'He wants to record or change something the bot cannot do by voice yet: a new product, a price change, a stock correction, editing or cancelling an old invoice, a return…', {what: S_('What he wanted to record, in a few words.')}),
   fn('cancel_card', 'He wants to drop the card that is waiting for his ✅ ("لا، الغيها", "شيلها", "annule"). Only when a card is waiting.'),
   fn('unclear', 'The audio is empty or not understandable, or he asked something unrelated to the shop.', {reason: S_('Short reason.')})
 ];
@@ -96,8 +149,9 @@ Today is ${days[new Date(today + 'T12:00:00Z').getUTCDay()]} ${today}. Money is 
 Lebanese/French hints: "قدّيش/addesh/combien" = how much; "بعنا/bi3na" = we sold; "ربحنا" = we earned (profit); "مبارح" = yesterday; "هالشهر" = this month; "باقي/reste" = left in stock; "عليه/دين/crédit" = owes; "برّاد/فريجيدير/frigo/réfrigérateur" = fridge; "غسّالة/machine à laver" = washing machine; "مكيّف/clim/climatiseur" = air conditioner; "حنفيّة/robinet" = tap; "تلفزيون/télé" = TV.
 Writing rule: names of people, products, brands and accounts are always in Latin letters with French spelling, and numbers are always digits, even when he speaks Arabic.
 Match products, customers, suppliers and accounts against the lists below by meaning and sound (spellings differ between Arabic and French; brands like سامسونغ = Samsung, ال جي = LG) and pass their ids.
-To RECORD something, use record_sale, record_expense, record_payment or record_delivery; anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
-Numbers: "مليون / million" = 1 000 000, "ألف / mille" = 1 000, "مليون ونص" = 1 500 000, "تلات ملايين" = 3 000 000. Prices and amounts are always in GNF.
+To RECORD something, use record_sale, record_expense, record_payment, record_delivery, record_purchase (goods bought), record_supplier_payment, record_transfer (money between accounts, changing dollars), receive_purchase (goods in transit arrived) or record_rate; anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
+Selling ("بعت") is record_sale; buying ("اشتريت/جبت") is record_purchase. Paying a supplier is record_supplier_payment; a customer paying us is record_payment.
+Numbers: "مليون / million" = 1 000 000, "ألف / mille" = 1 000, "مليون ونص" = 1 500 000, "تلات ملايين" = 3 000 000. Amounts are in GNF unless he says dollars ("دولار", "$", "dollars"): sales and expenses are always GNF; purchases, supplier payments and transfers can be in dollars.
 Payments: if he does not say how much the customer paid, the sale is paid in full; "دين / à crédit / ما دفع" means paid_amount 0. Money goes to or comes from the Cash box unless he names another account.
 EXPENSE CATEGORIES: ${EXP_CATS.join(', ')}.
 
