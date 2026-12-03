@@ -11,7 +11,8 @@
 //             GEMINI_API_KEY and GEMINI_MODEL (Google instead of Claude + OpenAI), ALLOWED_USERS
 import { makeCore, todayStr } from '../core.js';
 import { loadRecords, asState, mergeDoc, getDoc, commit, Conflict } from './firestore.js';
-import { makeDraft, buildWrites, undoWrites, rwords } from './record.js';
+import { makeDraft, buildWrites, undoWrites, rwords, applyChoice } from './record.js';
+import { keyOf, hasOwnWords } from './match.js';
 import { understand as geminiUnderstand } from './gemini.js';
 import { understandWithClaude } from './claude.js';
 import { answer, words, esc } from './answers.js';
@@ -21,7 +22,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 7';
+const BOT_VERSION = '2026-12-03 · 8';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -114,16 +115,26 @@ export async function handle(update, env, origin = ''){
   const heard = audio && r.args && r.args.heard ? `🎙️ <i>${esc(r.args.heard)}</i>\n\n` : '';
   const replyTo = {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}};
   if (/^record_(sale|expense|payment|delivery)$/.test(r.name)){
-    const d = makeDraft(r.name, r.args || {}, {S, D, core, today: todayStr()});
-    if (!d || !d.ok) return send(env, chat, heard + (d ? d.text : answer('unclear', r.args || {}, {S, D, core, today: todayStr()})), replyTo);
-    // Keep the draft until he taps ✅ or ❌; nothing touches the shop's records before that.
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), card = heard + d.text, w = rwords(d.lang);
-    await commit(env, [{col: 'botdrafts', id, data: {chat, uid, kind: d.kind, lang: d.lang, plan: d.plan, text: card, status: 'pending', createdAt: new Date().toISOString()}, mustNotExist: true}]);
+    const args = r.args || {}, d = makeDraft(r.name, args, {S, D, core, today: todayStr(), aliases: aliasesOf(cols)});
+    if (!d || (!d.ok && !d.ask)) return send(env, chat, heard + (d ? d.text : answer('unclear', args, {S, D, core, today: todayStr()})), replyTo);
+    // Keep the draft until he taps; nothing touches the shop's records before ✅.
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const base = {chat, uid, fn: r.name, args, heard, lang: d.lang, createdAt: new Date().toISOString()};
     await ensureButtons(env, origin);
-    return send(env, chat, card, {...replyTo, reply_markup: {inline_keyboard: [[{text: w.save, callback_data: 'ok:' + id}, {text: w.cancel, callback_data: 'no:' + id}]]}});
+    if (d.ask){
+      await commit(env, [{col: 'botdrafts', id, data: {...base, status: 'choosing', ask: d.ask, text: heard + d.ask.title}, mustNotExist: true}]);
+      return send(env, chat, heard + d.ask.title, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, d.ask, d.lang)}});
+    }
+    const card = heard + d.text, w = rwords(d.lang);
+    await commit(env, [{col: 'botdrafts', id, data: {...base, kind: d.kind, plan: d.plan, text: card, status: 'pending'}, mustNotExist: true}]);
+    return send(env, chat, card, {...replyTo, reply_markup: {inline_keyboard: confirmButtons(id, w)}});
   }
   return send(env, chat, heard + answer(r.name, r.args || {}, {S, D, core, today: todayStr()}), replyTo);
 }
+
+const aliasesOf = cols => ((((cols || {}).config || {}).bot || {}).aliases) || {};
+const confirmButtons = (id, w) => [[{text: w.save, callback_data: 'ok:' + id}, {text: w.cancel, callback_data: 'no:' + id}]];
+const choiceButtons = (id, a, lang) => [...a.options.slice(0, 7).map((o, i) => [{text: String(o.label).slice(0, 60), callback_data: `pk:${id}:${i}`}]), [{text: rwords(lang).cancel, callback_data: 'no:' + id}]];
 
 // Telegram only sends button taps if the webhook asks for them; older setups asked for messages only.
 let BUTTONS_OK = false;
@@ -138,7 +149,7 @@ async function ensureButtons(env, origin){
 // ✅ / ❌ / ↩️ on a card.
 export async function handleButton(cb, env){
   const answerCb = text => tg(env, 'answerCallbackQuery', {callback_query_id: cb.id, ...(text ? {text, show_alert: false} : {})});
-  const uid = String((cb.from || {}).id || ''), [action, id] = String(cb.data || '').split(':');
+  const uid = String((cb.from || {}).id || ''), [action, id, pick] = String(cb.data || '').split(':');
   const msg = cb.message || {}, chat = msg.chat && msg.chat.id;
   let cols = await loadRecords(env);
   if (!isUser(cols, env, uid)) return answerCb(rwords('ar').notYours);
@@ -151,9 +162,38 @@ export async function handleButton(cb, env){
   const mark = (data) => ({col: 'botdrafts', id, data, paths: Object.keys(data).map(k => [k]), ifUpdateTime: draft.updateTime});
   try {
     if (action === 'no'){
-      if (d.status !== 'pending') return answerCb(w.already);
+      if (d.status !== 'pending' && d.status !== 'choosing') return answerCb(w.already);
       await commit(env, [mark({status: 'cancelled', doneAt: new Date().toISOString()})]);
       await edit(`${d.text}\n\n${w.cancelled}`);
+      return answerCb();
+    }
+    if (action === 'pk'){
+      // he tapped a product, customer or invoice: remember his word for next time, then make the draft again
+      if (d.status !== 'choosing') return answerCb(w.already);
+      if (ageMin(d.createdAt) > CONFIRM_MINUTES){ await edit(`${d.text}\n\n${w.expired}`); return answerCb(w.expired); }
+      const opt = (d.ask && d.ask.options || [])[+pick];
+      if (!opt) return answerCb();
+      const args = applyChoice(d.args, opt.set), key = keyOf(d.ask.query), learn = [];
+      const group = opt.set.product_id ? 'products' : opt.set.customer_id ? 'customers' : '';
+      if (key && key.length <= 80 && group && hasOwnWords(asState(cols), d.ask.query, group)){
+        learn.push({col: 'config', id: 'bot', data: {aliases: {[group]: {[key]: opt.set.product_id || opt.set.customer_id}}}, paths: [['aliases', group, key]]});
+      }
+      const S = asState(cols), core = makeCore(S), D = core.derive();
+      const aliases = aliasesOf(cols);
+      const nd = makeDraft(d.fn, args, {S, D, core, today: todayStr(), aliases});
+      if (nd && nd.ask){
+        await commit(env, [...learn, mark({args, ask: nd.ask, text: (d.heard || '') + nd.ask.title})]);
+        await edit((d.heard || '') + nd.ask.title, choiceButtons(id, nd.ask, d.lang));
+        return answerCb();
+      }
+      if (!nd || !nd.ok){
+        await commit(env, [...learn, mark({args, status: 'failed', doneAt: new Date().toISOString()})]);
+        await edit((d.heard || '') + (nd ? nd.text : w.expired));
+        return answerCb();
+      }
+      const card = (d.heard || '') + nd.text;
+      await commit(env, [...learn, mark({args, status: 'pending', kind: nd.kind, plan: nd.plan, text: card})]);
+      await edit(card, confirmButtons(id, w));
       return answerCb();
     }
     if (action === 'ok'){

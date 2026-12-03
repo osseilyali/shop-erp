@@ -116,7 +116,7 @@ export async function loadRecords(env, {force = false} = {}){
 
 // The records the way the app sees them: deleted ones left out, shop settings apart.
 export function asState(cols){
-  const S = {settings: (cols.config || {}).settings || {}};
+  const S = {settings: (cols.config || {}).settings || {}, bot: (cols.config || {}).bot || {}};
   for (const c of COLS){ if (c === 'config') continue; const o = {}; for (const [id, v] of Object.entries(cols[c] || {})) if (v && !v.deleted) o[id] = v; S[c] = o; }
   return S;
 }

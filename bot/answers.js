@@ -1,6 +1,7 @@
 // What the bot replies. Every number comes from core.js (the same calculations as the app); the AI only
 // decides which question was asked and which product, customer or period it is about.
 import { sum, money, qtyFmt, todayStr, invNoS } from '../core.js';
+import { findProduct, findCustomer } from './match.js';
 
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 const gnf = n => money(n).replace(/,/g, ' ');
@@ -136,7 +137,9 @@ export function answer(fn, args, ctx){
       break;
     }
     case 'stock': {
-      const ids = search(S.products, args.product_ids, args.query, p => `${p.name} ${p.brand} ${p.sku} ${p.category}`).filter(id => S.products[id].active !== false);
+      // the AI's ids first; otherwise the same forgiving search as for sales (spelling, plural, Arabic/French words)
+      let ids = (args.product_ids || []).filter(id => S.products[id] && S.products[id].active !== false);
+      if (!ids.length){ const f = findProduct(S, {query: args.query}, ((S.bot || {}).aliases || {}).products); ids = f.id ? [f.id] : f.options || []; }
       if (!ids.length) { out.push(w.noProduct(args.query)); break; }
       ids.slice(0, MAX_LINES).forEach(id => {
         const p = S.products[id], x = D.prod[id] || {stock: 0, reserved: 0, avail: 0, avg: 0};
@@ -157,7 +160,8 @@ export function answer(fn, args, ctx){
       break;
     }
     case 'customer': {
-      const ids = search(S.customers, args.customer_id ? [args.customer_id] : [], args.query, c => `${c.name} ${c.phone}`);
+      const f = findCustomer(S, {id: args.customer_id, name: args.query}, ((S.bot || {}).aliases || {}).customers);
+      const ids = f.id ? [f.id] : f.options || [];
       if (!ids.length) { out.push(w.noCustomer(args.query)); break; }
       ids.slice(0, 3).forEach(id => {
         const c = S.customers[id], bal = D.custBal[id] || 0;

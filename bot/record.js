@@ -2,6 +2,7 @@
 // owner as a card, and saved only when he taps ✅. Records are written exactly the way the app writes them.
 import { sum, r3, money, qtyFmt, todayStr, invNo, invNoS, EXP_CATS } from '../core.js';
 import { esc, dayLabel, words, catFr, accFr } from './answers.js';
+import { findProduct, findCustomer } from './match.js';
 
 const gnf = n => money(n).replace(/,/g, ' ');
 const qty = n => qtyFmt(n).replace(/,/g, ' ');
@@ -31,7 +32,8 @@ const R = {
     badAmount: 'قدّيش المبلغ؟ ما فهمت الرقم.', noItems: 'شو بعت؟ ما فهمت المنتج.', badQty: p => `قدّيش العدد من ${esc(p)}؟`,
     nothingPending: who => `ما في بضاعة ناطرة تسليم${who ? ` لـ ${esc(who)}` : ''}.`,
     whichInvoice: list => `في أكتر من facture ناطرة تسليم، أيّا وحدة؟ قول رقم الـ facture:\n${list}`,
-    notOnInvoice: p => `${esc(p)} مش ناطر تسليم على هيدي الـ facture.`, tooMany: (p, a) => `${esc(p)}: باقي ${a} بس للتسليم.`
+    notOnInvoice: p => `${esc(p)} مش ناطر تسليم على هيدي الـ facture.`,
+    chooseProduct: q => `أيّا واحد قصدك${q ? ` بـ «${esc(q)}»` : ''}؟ كبوس على المنتج:`, chooseCustomer: q => `أيّا زبون قصدك${q ? ` بـ «${esc(q)}»` : ''}؟`, chooseInvoice: 'أيّا facture؟', newCustBtn: q => `➕ زبون جديد: ${q}`, tooMany: (p, a) => `${esc(p)}: باقي ${a} بس للتسليم.`
   },
   fr: {
     confirm: 'Confirmer ?', save: '✅ Enregistrer', cancel: '❌ Annuler', undo: '↩️ Annuler l’enregistrement',
@@ -52,7 +54,8 @@ const R = {
     badAmount: 'Quel montant ? Je n’ai pas compris le chiffre.', noItems: 'Qu’avez-vous vendu ? Je n’ai pas compris le produit.', badQty: p => `Combien de ${esc(p)} ?`,
     nothingPending: who => `Rien en attente de livraison${who ? ` pour ${esc(who)}` : ''}.`,
     whichInvoice: list => `Plusieurs factures attendent une livraison ; laquelle ? Dites le numéro :\n${list}`,
-    notOnInvoice: p => `${esc(p)} n’attend pas de livraison sur cette facture.`, tooMany: (p, a) => `${esc(p)} : seulement ${a} à livrer.`
+    notOnInvoice: p => `${esc(p)} n’attend pas de livraison sur cette facture.`, tooMany: (p, a) => `${esc(p)} : seulement ${a} à livrer.`,
+    chooseProduct: q => `Lequel${q ? ` pour « ${esc(q)} »` : ''} ? Touchez le produit :`, chooseCustomer: q => `Quel client${q ? ` pour « ${esc(q)} »` : ''} ?`, chooseInvoice: 'Quelle facture ?', newCustBtn: q => `➕ Nouveau client : ${q}`
   }
 };
 R.en = {...R.fr,
@@ -70,27 +73,12 @@ R.en = {...R.fr,
   whichCustomer: (q, list) => `Several customers look like “${esc(q)}”; which one?\n${list}`,
   badAmount: 'What amount? I didn’t get the number.', noItems: 'What did you sell? I didn’t get the product.', badQty: p => `How many ${esc(p)}?`,
   nothingPending: who => `Nothing waiting for delivery${who ? ` for ${esc(who)}` : ''}.`, whichInvoice: list => `Several invoices wait for delivery; which one? Say the number:\n${list}`,
-  notOnInvoice: p => `${esc(p)} is not waiting on this invoice.`, tooMany: (p, a) => `${esc(p)}: only ${a} left to deliver.`
+  notOnInvoice: p => `${esc(p)} is not waiting on this invoice.`, tooMany: (p, a) => `${esc(p)}: only ${a} left to deliver.`,
+  chooseProduct: q => `Which one${q ? ` for “${esc(q)}”` : ''}? Tap the product:`, chooseCustomer: q => `Which customer${q ? ` for “${esc(q)}”` : ''}?`, chooseInvoice: 'Which invoice?', newCustBtn: q => `➕ New customer: ${q}`
 };
 export const rwords = lang => R[lang] || R.ar;
 
-/* ----- finding things ----- */
-function matchProducts(S, id, query){
-  const active = Object.entries(S.products).filter(([, p]) => p.active !== false);
-  if (id && S.products[id] && S.products[id].active !== false) return [id];
-  const ws = norm(query).split(' ').filter(w => w.length > 1);
-  if (!ws.length) return [];
-  const hits = active.filter(([, p]) => { const t = norm(`${p.name} ${p.brand} ${p.sku} ${p.category}`); return ws.every(w => t.includes(w)); }).map(([k]) => k);
-  return hits;
-}
-function matchCustomers(S, id, name){
-  if (id && S.customers[id]) return [id];
-  const q = norm(name); if (!q) return [];
-  const exact = Object.keys(S.customers).filter(k => norm(S.customers[k].name) === q);
-  if (exact.length) return exact;
-  const ws = q.split(' ').filter(w => w.length > 1);
-  return Object.keys(S.customers).filter(k => { const t = norm(`${S.customers[k].name} ${S.customers[k].phone}`); return ws.length && ws.every(w => t.includes(w)); });
-}
+/* ----- finding things: see match.js ----- */
 const gnfAccounts = S => Object.entries(S.accounts).filter(([, a]) => a.active !== false && (a.currency || 'GNF') !== 'USD');
 function pickAccount(S, id){
   const list = gnfAccounts(S);
@@ -103,9 +91,14 @@ const validDate = (d, today) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= toda
 const custLine = (S, c) => c.id ? esc(S.customers[c.id].name) : c.newName ? `${esc(c.newName)}` : '';
 
 /* ----- drafts: {ok:false, text} when something is missing, or {ok:true, kind, plan, text} ----- */
+/* A draft can also stop on a question with buttons: {ok:false, ask:{kind, query, title, options:[{label, set}]}}.
+   Tapping a button applies `set` to the AI's answer (see applyChoice) and the draft is made again. */
+const custLabel = c => `${c.name}${c.phone ? ` · ${c.phone}` : ''}`;
 export function makeDraft(fn, args, ctx){
   const {S, D, today} = ctx, lang = ['ar', 'fr', 'en'].includes(args.lang) ? args.lang : 'ar', w = rwords(lang), wd = words(lang);
-  const fail = text => ({ok: false, text});
+  const aliases = ctx.aliases || {}, fail = text => ({ok: false, text});
+  const ask = (kind, query, title, options) => ({ok: false, lang, ask: {kind, query: String(query || ''), title, options}});
+  const custChoice = (name, ids, extra = []) => ask('customer', name, w.chooseCustomer(name), [...ids.map(k => ({label: custLabel(S.customers[k]), set: {customer_id: k}})), ...extra]);
   const date = validDate(args.date, today), dateLine = date !== today ? `📅 ${dayLabel(date, wd)}` : '';
 
   if (fn === 'record_expense'){
@@ -118,10 +111,10 @@ export function makeDraft(fn, args, ctx){
 
   if (fn === 'record_payment'){
     const amount = n(args.amount); if (!(amount > 0)) return fail(w.badAmount);
-    const ids = matchCustomers(S, args.customer_id, args.customer_name);
-    if (!ids.length) return fail(w.noCustomer(args.customer_name || ''));
-    if (ids.length > 1) return fail(w.whichCustomer(args.customer_name || '', ids.slice(0, 8).map(k => `• ${esc(S.customers[k].name)}${S.customers[k].phone ? ` (${esc(S.customers[k].phone)})` : ''}`).join('\n')));
-    const customerId = ids[0], accountId = pickAccount(S, args.account_id), bal = D.custBal[customerId] || 0, after = bal - amount;
+    const fc = findCustomer(S, {id: args.customer_id, name: args.customer_name}, aliases.customers);
+    if (fc.options) return custChoice(args.customer_name, fc.options);
+    if (!fc.id) return fail(w.noCustomer(args.customer_name || ''));
+    const customerId = fc.id, accountId = pickAccount(S, args.account_id), bal = D.custBal[customerId] || 0, after = bal - amount;
     const plan = {customerId, amount: Math.round(amount), accountId, date, note: String(args.note || '').slice(0, 200)};
     const text = [`💵 <b>${w.payment}</b> — ${w.confirm}`, `👤 ${esc(S.customers[customerId].name)}`, `<b>${gnf(plan.amount)} GNF</b>${accountId ? ` ${w.inAcc} ${esc(accName(S, accountId))}` : ''}`,
       `${w.owesNow}: ${gnf(bal)} → ${after >= 0 ? `${w.owesAfter}: <b>${gnf(after)}</b>` : `${w.creditAfter}: <b>${gnf(-after)}</b>`}`, plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
@@ -132,11 +125,11 @@ export function makeDraft(fn, args, ctx){
     const raw = Array.isArray(args.items) ? args.items : [];
     if (!raw.length) return fail(w.noItems);
     const items = [], warns = [];
-    for (const it of raw){
-      const ids = matchProducts(S, it.product_id, it.product_query);
-      if (!ids.length) return fail(w.noProduct(it.product_query || it.product_id || ''));
-      if (ids.length > 1) return fail(w.which(it.product_query || '', ids.slice(0, 8).map(k => `• ${esc(prodName(S.products[k]))}`).join('\n')));
-      const pid = ids[0], p = S.products[pid], x = D.prod[pid] || {avail: 0, avg: 0};
+    for (const [idx, it] of raw.entries()){
+      const fp = findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query}, aliases.products);
+      if (fp.options) return ask('product', it.product_query, w.chooseProduct(it.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})));
+      if (!fp.id) return fail(w.noProduct(it.product_query || it.product_id || ''));
+      const pid = fp.id, p = S.products[pid], x = D.prod[pid] || {avail: 0, avg: 0};
       const q = n(it.qty); if (!(q > 0)) return fail(w.badQty(prodName(p)));
       let price = n(it.unit_price);
       if (!(price > 0) && n(it.line_total) > 0) price = n(it.line_total) / q;
@@ -160,9 +153,9 @@ export function makeDraft(fn, args, ctx){
     // the buyer: a known customer, a new one (needed for credit or a later delivery), or a walk-in name
     let customer = {};
     const name = String(args.customer_name || '').trim();
-    const ids = matchCustomers(S, args.customer_id, name);
-    if (ids.length > 1 && !args.customer_id) return fail(w.whichCustomer(name, ids.slice(0, 8).map(k => `• ${esc(S.customers[k].name)}${S.customers[k].phone ? ` (${esc(S.customers[k].phone)})` : ''}`).join('\n')));
-    if (ids.length) customer = {id: ids[0]};
+    const fc = args.customer_new ? {} : findCustomer(S, {id: args.customer_id, name}, aliases.customers);
+    if (fc.options) return custChoice(name, fc.options, name ? [{label: w.newCustBtn(name), set: {customer_new: true}}] : []);
+    if (fc.id) customer = {id: fc.id};
     else if (name && (paid < total || deliverLater)) customer = {newName: name.slice(0, 80)};
     else if (name) customer = {walkin: name.slice(0, 80)};
     if ((paid < total || deliverLater) && !customer.id && !customer.newName) return fail(w.needCustomer);
@@ -177,18 +170,20 @@ export function makeDraft(fn, args, ctx){
   }
 
   if (fn === 'record_delivery'){
-    const custIds = matchCustomers(S, args.customer_id, args.customer_name);
+    const fc = findCustomer(S, {id: args.customer_id, name: args.customer_name}, aliases.customers);
+    const custIds = fc.id ? [fc.id] : fc.options || [];
     let waiting = D.sales.filter(s => !s.void && s.pending > 0);
     const invQ = String(args.invoice_no || '').trim().toUpperCase();
     if (invQ){ const no = +invQ.replace(/^[A-Z]-?0*/, '') || +invQ; waiting = waiting.filter(s => invNoS(s) === invQ || +s.no === no); }
     if (custIds.length) waiting = waiting.filter(s => custIds.includes(s.customerId));
     else if (args.customer_name && !invQ) { const q = norm(args.customer_name); waiting = waiting.filter(s => norm(s.walkin).includes(q)); }
     if (!waiting.length) return fail(w.nothingPending(args.customer_name || ''));
-    if (waiting.length > 1) return fail(w.whichInvoice(waiting.slice(0, 8).map(s => `• ${invNoS(s)} · ${esc(ctx.core.custName(s))} · ${dayLabel(s.date, wd)}`).join('\n')));
+    if (waiting.length > 1) return ask('invoice', '', w.chooseInvoice, waiting.slice(0, 6).map(s => ({label: `${invNoS(s)} · ${ctx.core.custName(s)} · ${dayLabel(s.date, wd)}`, set: {invoice_no: invNoS(s)}})));
     const s = waiting[0], items = {};
     if (args.everything || !Array.isArray(args.items) || !args.items.length) s.items.forEach((i, k) => { if (i.pending > 0) items[k] = i.pending; });
     else for (const it of args.items){
-      const want = n(it.qty), pids = matchProducts(S, it.product_id, it.product_query);
+      const fp = findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query}, aliases.products);
+      const want = n(it.qty), pids = fp.id ? [fp.id] : fp.options || [];
       const k = s.items.findIndex((i, kk) => i.pending > 0 && (pids.includes(i.productId) || (!pids.length && norm(i.name).includes(norm(it.product_query)))) && !(kk in items));
       if (k < 0) return fail(w.notOnInvoice(it.product_query || ''));
       if (!(want > 0)) return fail(w.badQty(s.items[k].name));
@@ -270,4 +265,14 @@ export function undoWrites(undo, by){
   return undo.map(u => u.delivery
     ? {col: u.col, id: u.id, data: {deliveries: {[u.delivery]: {void: true, voidAt: at, voidBy: by}}}, paths: [['deliveries', u.delivery, 'void'], ['deliveries', u.delivery, 'voidAt'], ['deliveries', u.delivery, 'voidBy']]}
     : {col: u.col, id: u.id, data: {void: true, voidAt: at, voidBy: by}, paths: [['void'], ['voidAt'], ['voidBy']]});
+}
+
+// Apply a tapped choice to the AI's answer, so the draft can be made again.
+export function applyChoice(args, set){
+  const a = JSON.parse(JSON.stringify(args || {}));
+  if (set.item != null && Array.isArray(a.items) && a.items[set.item]){ a.items[set.item].product_id = set.product_id; delete a.items[set.item].candidate_ids; }
+  if (set.customer_id){ a.customer_id = set.customer_id; delete a.customer_new; }
+  if (set.customer_new) a.customer_new = true;
+  if (set.invoice_no) a.invoice_no = set.invoice_no;
+  return a;
 }

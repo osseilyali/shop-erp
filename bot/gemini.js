@@ -34,7 +34,8 @@ export const TOOLS = [
   fn('recent_sales', 'The latest invoices / sales.', {count: {type: 'INTEGER', description: 'How many, default 5.'}, customer_id: S_('Id from the CUSTOMERS list if he asked about one customer.')}),
   fn('record_sale', 'He SOLD something and wants it recorded ("بعت…", "j\'ai vendu…", "sajjel bay3"). Use only what he said; never invent prices or payments.', {
     items: {type: 'ARRAY', description: 'One entry per product sold.', items: {type: 'OBJECT', properties: {
-      product_id: S_('Id from the PRODUCTS list; empty if no product matches.'),
+      product_id: S_('Id from the PRODUCTS list when one product is clearly meant (spelling, language or plural may differ: still pick it). Empty if unsure.'),
+      candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'When several products could be meant, their ids (up to 6), best first.'},
       product_query: S_('The product words in Latin letters, French spelling (e.g. "frigo Samsung RT-38", never Arabic script).'),
       qty: {type: 'NUMBER', description: 'How many.'},
       unit_price: {type: 'NUMBER', description: 'Price of ONE unit in GNF, only if he said it.'},
@@ -69,7 +70,7 @@ export const TOOLS = [
     invoice_no: S_('Invoice number if he said one (e.g. "A-000012" or "12").'),
     everything: {type: 'BOOLEAN', description: 'True if everything still waiting was delivered.'},
     items: {type: 'ARRAY', description: 'Only for a partial delivery: what was delivered.', items: {type: 'OBJECT', properties: {
-      product_id: S_('Id from the PRODUCTS list.'), product_query: S_('Product words he used.'), qty: {type: 'NUMBER', description: 'How many.'}
+      product_id: S_('Id from the PRODUCTS list.'), candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'Ids if several products could be meant.'}, product_query: S_('Product words he used, in Latin letters.'), qty: {type: 'NUMBER', description: 'How many.'}
     }, required: ['qty']}},
     date: S_('YYYY-MM-DD if not today.'), note: S_('Who collected it, truck…')
   }),
@@ -85,6 +86,8 @@ export function systemPrompt(S, today = todayStr()){
   const custs = Object.entries(S.customers).map(([id, c]) => line(id, c.name, c.phone));
   const sups = Object.entries(S.suppliers).map(([id, x]) => line(id, x.name));
   const accs = Object.entries(S.accounts).filter(([, a]) => a.active !== false).map(([id, a]) => line(id, a.name, a.currency || 'GNF'));
+  const al = (S.bot && S.bot.aliases) || {};
+  const known = [...Object.entries(al.products || {}).filter(([, id]) => S.products[id]).map(([k, id]) => `"${k}" = product ${id}`), ...Object.entries(al.customers || {}).filter(([, id]) => S.customers[id]).map(([k, id]) => `"${k}" = customer ${id}`)].slice(0, 120);
   return `You are the voice assistant of ${shop}, an appliance and plumbing shop in Conakry, Guinea. The owner talks to you in voice notes, mostly in Lebanese Arabic with French words mixed in (product names, numbers, "facture", "crédit"…). Sometimes he types.
 Work out what he is asking and call exactly ONE function. Never invent numbers: the functions compute everything from the shop's records.
 Today is ${days[new Date(today + 'T12:00:00Z').getUTCDay()]} ${today}. Money is in Guinean francs (GNF).
@@ -106,7 +109,7 @@ SUPPLIERS (id | name):
 ${sups.join('\n') || '(none yet)'}
 
 ACCOUNTS (id | name | currency):
-${accs.join('\n') || '(none yet)'}`;
+${accs.join('\n') || '(none yet)'}${known.length ? `\n\nWORDS THE OWNER USES (learned from his choices):\n${known.join('\n')}` : ''}`;
 }
 
 export class GeminiError extends Error { constructor(msg, status){ super(msg); this.status = status; } }
