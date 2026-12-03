@@ -13,7 +13,7 @@ import { understand, GeminiError } from './gemini.js';
 import { answer, words, esc } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
-const BOT_VERSION = '2026-12-03 · 2';
+const BOT_VERSION = '2026-12-03 · 3';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -95,19 +95,34 @@ export async function handle(update, env){
   return send(env, chat, heard + body, {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}});
 }
 
+// A message that fails gets a short error reply, and the error is kept in config/bot.lastError for /setup.
+async function reportError(env, update, e){
+  const text = String((e && e.message) || e || 'unknown error').slice(0, 400);
+  console.error('message failed', (e && e.stack) || e);
+  const chat = update && update.message && update.message.chat && update.message.chat.id;
+  if (chat) await send(env, chat, '⚠️ صار في خطأ / Erreur : ' + esc(text)).catch(() => {});
+  await mergeDoc(env, 'config', 'bot', {lastError: {at: new Date().toISOString(), message: text}}, [['lastError']]).catch(() => {});
+}
+
 // /setup?key=WEBHOOK_SECRET: points Telegram at this worker and checks every connection.
 async function setup(url, env){
-  const checks = {};
+  const checks = {version: BOT_VERSION};
   const need = ['TELEGRAM_TOKEN', 'WEBHOOK_SECRET', 'PAIR_CODE', 'FIREBASE_SERVICE_ACCOUNT', 'GEMINI_API_KEY'];
   checks.secrets = Object.fromEntries(need.map(k => [k, env[k] ? 'set' : 'MISSING']));
+  const info = await tg(env, 'getWebhookInfo').catch(() => null);
   try { const me = await tg(env, 'getMe'); checks.telegram = me.ok ? `ok: @${me.result.username}` : 'token refused: ' + (me.description || ''); } catch (e){ checks.telegram = 'error: ' + e.message; }
   try {
     const hook = await tg(env, 'setWebhook', {url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message'], drop_pending_updates: true});
     checks.webhook = hook.ok ? 'ok' : 'failed: ' + (hook.description || '');
     await tg(env, 'setMyCommands', {commands: [{command: 'help', description: 'شو فيني إسأل / Aide'}]});
   } catch (e){ checks.webhook = 'error: ' + e.message; }
-  try { const c = await loadRecords(env, {force: true}); checks.firestore = `ok: ${Object.keys(c.products || {}).length} products, ${Object.keys(c.sales || {}).length} sales, ${Object.keys(((c.config || {}).bot || {}).users || {}).length} people with access`; }
-  catch (e){ checks.firestore = 'error: ' + e.message; }
+  // What Telegram saw when it last tried to deliver a message here (read before setWebhook clears it).
+  if (info && info.ok){ const i = info.result || {}; checks.telegram_delivery = {waiting_messages: i.pending_update_count || 0, last_error: i.last_error_message ? `${new Date(i.last_error_date * 1000).toISOString()}: ${i.last_error_message}` : 'none'}; }
+  try {
+    const c = await loadRecords(env, {force: true}), bot = (c.config || {}).bot || {};
+    checks.firestore = `ok: ${Object.keys(c.products || {}).length} products, ${Object.keys(c.sales || {}).length} sales, ${Object.keys(bot.users || {}).length} people with access`;
+    if (bot.lastError) checks.last_bot_error = `${bot.lastError.at}: ${bot.lastError.message}`;
+  } catch (e){ checks.firestore = 'error: ' + e.message; }
   try { const r = await understand(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.gemini = `ok: ${r.model} understood "${r.name}"`; }
   catch (e){ checks.gemini = 'error: ' + e.message; }
   return new Response(JSON.stringify(checks, null, 2), {headers: {'content-type': 'application/json; charset=utf-8'}});
@@ -120,7 +135,7 @@ export default {
       if (!env.WEBHOOK_SECRET || request.headers.get('x-telegram-bot-api-secret-token') !== env.WEBHOOK_SECRET) return new Response('forbidden', {status: 403});
       const update = await request.json().catch(() => null);
       // Answer Telegram at once; the reply is sent from the background so slow audio never causes repeats.
-      if (update) ctx.waitUntil(handle(update, env).catch(e => console.error('message failed', e && e.stack || e)));
+      if (update) ctx.waitUntil(handle(update, env).catch(e => reportError(env, update, e)));
       return new Response('ok');
     }
     if (url.pathname === '/setup'){
