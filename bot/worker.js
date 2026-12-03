@@ -15,20 +15,20 @@ import { makeDraft, buildWrites, undoWrites, rwords, applyChoice } from './recor
 import { keyOf, hasOwnWords } from './match.js';
 import { understand as geminiUnderstand } from './gemini.js';
 import { understandWithClaude } from './claude.js';
-import { answer, words, esc } from './answers.js';
+import { answer, words, esc, rtlSafe } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
 const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undone, for this long
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 8';
+const BOT_VERSION = '2026-12-03 · 9';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
   return r.json().catch(() => ({ok: false}));
 }
-const send = (env, chat, text, extra = {}) => tg(env, 'sendMessage', {chat_id: chat, text: String(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, ...extra});
+const send = (env, chat, text, extra = {}) => tg(env, 'sendMessage', {chat_id: chat, text: rtlSafe(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, ...extra});
 
 const HELP = {
   ar: `أهلا 👋 أنا مساعد المحل. ابعتلي رسالة صوتية أو اكتبلي، مثلاً:
@@ -134,7 +134,7 @@ export async function handle(update, env, origin = ''){
 
 const aliasesOf = cols => ((((cols || {}).config || {}).bot || {}).aliases) || {};
 const confirmButtons = (id, w) => [[{text: w.save, callback_data: 'ok:' + id}, {text: w.cancel, callback_data: 'no:' + id}]];
-const choiceButtons = (id, a, lang) => [...a.options.slice(0, 7).map((o, i) => [{text: String(o.label).slice(0, 60), callback_data: `pk:${id}:${i}`}]), [{text: rwords(lang).cancel, callback_data: 'no:' + id}]];
+const choiceButtons = (id, a, lang) => [...a.options.slice(0, 7).map((o, i) => [{text: rtlSafe(String(o.label).slice(0, 60)), callback_data: `pk:${id}:${i}`}]), [{text: rwords(lang).cancel, callback_data: 'no:' + id}]];
 
 // Telegram only sends button taps if the webhook asks for them; older setups asked for messages only.
 let BUTTONS_OK = false;
@@ -148,7 +148,7 @@ async function ensureButtons(env, origin){
 
 // ✅ / ❌ / ↩️ on a card.
 export async function handleButton(cb, env){
-  const answerCb = text => tg(env, 'answerCallbackQuery', {callback_query_id: cb.id, ...(text ? {text, show_alert: false} : {})});
+  const answerCb = text => tg(env, 'answerCallbackQuery', {callback_query_id: cb.id, ...(text ? {text: rtlSafe(text).replace(/<[^>]*>/g, ''), show_alert: false} : {})});
   const uid = String((cb.from || {}).id || ''), [action, id, pick] = String(cb.data || '').split(':');
   const msg = cb.message || {}, chat = msg.chat && msg.chat.id;
   let cols = await loadRecords(env);
@@ -157,7 +157,7 @@ export async function handleButton(cb, env){
   if (!draft) return answerCb(rwords('ar').expired);
   const d = draft.data, w = rwords(d.lang), by = 'telegram:' + uid;
   if (d.uid !== uid) return answerCb(w.notYours);
-  const edit = (text, buttons) => tg(env, 'editMessageText', {chat_id: chat, message_id: msg.message_id, text: String(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, reply_markup: {inline_keyboard: buttons || []}});
+  const edit = (text, buttons) => tg(env, 'editMessageText', {chat_id: chat, message_id: msg.message_id, text: rtlSafe(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, reply_markup: {inline_keyboard: buttons || []}});
   const ageMin = iso => (Date.now() - Date.parse(iso || 0)) / 60000;
   const mark = (data) => ({col: 'botdrafts', id, data, paths: Object.keys(data).map(k => [k]), ifUpdateTime: draft.updateTime});
   try {

@@ -8,6 +8,28 @@ const gnf = n => money(n).replace(/,/g, ' ');
 const qty = n => qtyFmt(n).replace(/,/g, ' ');
 const MAX_LINES = 12;
 
+/* ----- numbers inside Arabic text -----
+   Telegram lays an Arabic line out right to left, and a number written 6 775 000 is then three separate "words"
+   shown as 000 775 6. Two invisible fixes: no-break spaces between digit groups (the number also never wraps), and,
+   in a message with Arabic, a left-to-right mark before each number so it reads as one block with what follows
+   (6 775 000 GNF). If that mark would make an Arabic line start as a left-to-right one, a right-to-left mark in front
+   keeps the line aligned to the right. HTML tags are left untouched. */
+const NUM = /[-−+]?\$?\d+(?:[   ,.:\/]\d+)*/g;
+const AR = /[؀-ۿ]/;
+const STRONG = /[A-Za-zÀ-ɏ؀-ۿ‎]/;
+const textOf = line => line.replace(/<[^>]*>/g, '');
+export function rtlSafe(text){
+  const s = String(text ?? '').replace(/(\d)[  ](?=\d{3}(?!\d))/g, '$1 ');
+  if (!AR.test(s)) return s;
+  return s.split('\n').map(line => {
+    if (!AR.test(line)) return line;
+    const out = line.split(/(<[^>]*>)/).map((part, i) => i % 2 ? part : part.replace(NUM, (m, off, str) =>
+      /[A-Za-zÀ-ɏ\d‎#&_\-]/.test(str[off - 1] || '') ? m : '‎' + m)).join('');
+    const was = (textOf(line).match(STRONG) || [''])[0], now = (textOf(out).match(STRONG) || [''])[0];
+    return AR.test(was) && now === '‎' ? '‏' + out : out;
+  }).join('\n');
+}
+
 /* ----- words in each language (Arabic is written the way it is said in Lebanon, kept simple) ----- */
 const W = {
   ar: {

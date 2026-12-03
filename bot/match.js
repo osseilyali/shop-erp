@@ -2,10 +2,12 @@
 // Arabic or French words for the same thing, brand only, and the words he taught the bot before.
 // Returns {id} when one is clearly meant, {options: [ids]} when he should tap one, or {} when nothing fits.
 
-const strip = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// Lowercase, no French accents, and Arabic written one way: no short vowels or shadda (برّاد = براد), one alef, ى = ي, ة = ه.
+const strip = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 // Different words people use for the same thing → one word.
 const SAME = [
-  ['frigo', 'frigos', 'refrigerateur', 'refrigerateurs', 'frigidaire', 'fridge', 'براد', 'برادات', 'برّاد', 'فريجيدير', 'فريجدير', 'تلاجة', 'ثلاجة'],
+  ['frigo', 'frigos', 'frigidaires', 'refrigerateur', 'refrigerateurs', 'frigidaire', 'fridge', 'براد', 'برادات', 'برّاد', 'فريجيدير', 'فريجدير', 'تلاجة', 'ثلاجة'],
   ['congelateur', 'congelateurs', 'congelo', 'freezer', 'فريزر', 'جلاّد', 'جلاد'],
   ['tv', 'tele', 'television', 'televission', 'televiseur', 'تلفزيون', 'تلفزيونات', 'تلفاز'],
   ['clim', 'climatiseur', 'climatiseurs', 'split', 'مكيف', 'مكيّف', 'مكيفات'],
@@ -17,11 +19,25 @@ const SAME = [
   ['samsung', 'سامسونغ', 'سامسونج', 'سامسنغ'], ['lg', 'ال جي', 'الجي', 'elji'], ['sharp', 'شارب'], ['hisense', 'هايسنس'], ['haier', 'هاير'], ['nasco', 'ناسكو'], ['tcl', 'تي سي ال'], ['midea', 'ميديا']
 ];
 const CANON = new Map(); for (const g of SAME) for (const w of g) CANON.set(strip(w).replace(/[^a-z0-9؀-ۿ]+/g, ''), g[0]);
-const STOP = new Set(['de', 'du', 'des', 'le', 'la', 'les', 'l', 'd', 'un', 'une', 'et', 'a', 'pour', 'avec', 'the', 'of', 'and', 'من', 'ال', 'و', 'لل', 'تبع', 'تبعين']);
+const STOP = new Set(['de', 'du', 'des', 'le', 'la', 'les', 'l', 'd', 'un', 'une', 'et', 'a', 'pour', 'avec', 'the', 'of', 'and', 'من', 'ال', 'و', 'لل', 'تبع', 'تبعين',
+  'madame', 'mme', 'mlle', 'monsieur', 'mr', 'mdm', 'مدام', 'مسيو']); // titles: "Mme Barry" finds Barry
 const singular = w => w.length > 4 && /[sx]$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w;
+// Arabic: "the" and "with the" in front (البراد، بالبراد), two or many at the end (برادين، برادات، غسالتين).
+const AR_FRONT = /^(?:وال|بال|فال|كال|لل|ال)(?=[\u0600-\u06FF]{3})/;
+const AR_END = /(?:ين|ان|ات)$/;
+function canon(w){
+  const tries = [w, singular(w)];
+  if (/[\u0600-\u06FF]/.test(w)){
+    const front = w.replace(AR_FRONT, '');
+    for (const x of [front, w]) if (x.length > 4 && AR_END.test(x)){ const st = x.replace(AR_END, ''); tries.push(st, st.replace(/ت$/, 'ه')); }
+    tries.splice(1, 0, front);
+  }
+  for (const x of tries) if (CANON.has(x)) return CANON.get(x);
+  return /[\u0600-\u06FF]/.test(w) ? w.replace(AR_FRONT, '') : singular(w);
+}
 export function tokens(text){
   let t = strip(text).replace(/ال جي/g, 'lg').replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
-  return t.split(' ').filter(Boolean).map(w => CANON.get(w) || CANON.get(singular(w)) || singular(w)).filter(w => !STOP.has(w));
+  return t.split(' ').filter(Boolean).map(canon).filter(w => !STOP.has(w));
 }
 export const keyOf = text => tokens(text).join(' ');
 
@@ -50,7 +66,7 @@ function decide(ranked){
   const [a, b] = ranked;
   if (a.s >= 0.99 && !(b && b.s >= 0.99)) return {id: a.id};                 // only one has every word
   if (a.s >= 0.6 && (!b || a.s - b.s >= 0.34)) return {id: a.id};             // clearly better than the rest
-  return {options: ranked.filter(r => r.s >= Math.max(0.5, a.s - 0.34)).slice(0, 6).map(r => r.id)};
+  return {options: ranked.filter(r => r.s >= Math.max(0.5, a.s - 0.34)).slice(0, 6).map(r => r.id), partial: a.s < 0.99};
 }
 
 export function findProduct(S, {id, candidates, query}, aliases = {}){
@@ -64,7 +80,7 @@ export function findProduct(S, {id, candidates, query}, aliases = {}){
   if (!ranked.length) return fromAI.length === 1 ? {id: fromAI[0]} : fromAI.length ? {options: fromAI.slice(0, 6)} : {};
   const d = decide(ranked);
   // the AI's own short list breaks a tie between look-alikes
-  if (d.options && fromAI.length){ const both = d.options.filter(k => fromAI.includes(k)); if (both.length === 1) return {id: both[0]}; if (both.length) return {options: both}; }
+  if (d.options && fromAI.length){ const both = d.options.filter(k => fromAI.includes(k)); if (both.length === 1 && !d.partial) return {id: both[0]}; if (both.length) return {options: both, partial: d.partial}; }
   return d;
 }
 

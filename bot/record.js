@@ -22,7 +22,7 @@ const R = {
     marketCost: 'دفعت بالسوق',
     saved: no => `✅ تسجّل${no ? ` — facture ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', undone: no => `↩️ تراجعت${no ? ` — facture ${no} annulée` : ''}، ما عاد محسوب.`,
     already: 'هيدا تسجّل من قبل.', expired: 'خلص وقت هالتأكيد، ابعت الرسالة من جديد.', tooLate: 'ما بقى فيك تتراجع من هون، الغيه من التطبيق.', notYours: 'هيدا مش إلك.',
-    noProduct: q => `ما لقيت منتج «${esc(q)}» بالمخزن. قول الاسم متل ما هو مسجّل، أو سجّل البيع من التطبيق.`,
+    noProduct: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، زيدو بالتطبيق (Stock) وبعدين ابعتلي البيعة من جديد.`, closeProduct: q => `ما في «${esc(q)}» بالظبط. هيدول الأقرب، كبوس على المنتج:`,
     which: (q, list) => `في أكتر من منتج بيشبه «${esc(q)}»، أيّا واحد؟\n${list}`,
     noPrice: p => `شو سعر ${esc(p)}؟ ما إلو سعر بالمخزن، قول السعر بالرسالة.`,
     needCost: p => `${esc(p)} طلبية خاصة: قول قدّيش دفعت بالسوق.`,
@@ -44,7 +44,7 @@ const R = {
     marketCost: 'payé au marché',
     saved: no => `✅ Enregistré${no ? ` — facture ${no}` : ''}`, cancelled: '❌ Annulé, rien n’a été enregistré.', undone: no => `↩️ Annulé${no ? ` — facture ${no} annulée` : ''}, plus compté.`,
     already: 'Déjà enregistré.', expired: 'Cette confirmation a expiré, renvoyez le message.', tooLate: 'Trop tard pour annuler ici : annulez-le dans l’application.', notYours: 'Ce n’est pas à vous.',
-    noProduct: q => `Je ne trouve pas « ${esc(q)} » dans le stock. Dites le nom comme il est enregistré, ou faites la vente dans l’application.`,
+    noProduct: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, ajoutez-le dans l’application (Stock), puis renvoyez-moi la vente.`, closeProduct: q => `Pas exactement « ${esc(q)} ». Les plus proches, touchez le produit :`,
     which: (q, list) => `Plusieurs produits ressemblent à « ${esc(q)} » ; lequel ?\n${list}`,
     noPrice: p => `Quel prix pour ${esc(p)} ? Il n’a pas de prix dans le stock : dites-le dans le message.`,
     needCost: p => `${esc(p)} est une commande spéciale : dites combien vous avez payé au marché.`,
@@ -66,7 +66,7 @@ R.en = {...R.fr,
   left: 'Left to deliver after', nothingLeft: 'Nothing left to deliver after', stockShort: (p, a) => `⚠️ ${p}: only ${a} in stock`, belowCost: p => `⚠️ ${p}: price below cost`, marketCost: 'paid at the market',
   saved: no => `✅ Saved${no ? ` — invoice ${no}` : ''}`, cancelled: '❌ Cancelled, nothing was saved.', undone: no => `↩️ Undone${no ? ` — invoice ${no} voided` : ''}.`,
   already: 'Already saved.', expired: 'This confirmation expired; send the message again.', tooLate: 'Too late to undo here: void it in the app.', notYours: 'Not yours.',
-  noProduct: q => `No product “${esc(q)}” in stock. Say the name as it is recorded, or make the sale in the app.`,
+  noProduct: q => `No “${esc(q)}” in stock. If it is a new product, add it in the app (Stock), then send me the sale again.`, closeProduct: q => `No exact “${esc(q)}”. The closest ones, tap the product:`,
   which: (q, list) => `Several products look like “${esc(q)}”; which one?\n${list}`,
   noPrice: p => `What price for ${esc(p)}? It has no price in stock; say it in the message.`, needCost: p => `${esc(p)} is a special order: say what you paid at the market.`,
   needCustomer: 'For whom? A credit sale or a later delivery needs the customer’s name.', noCustomer: q => `No customer “${esc(q)}”. A payment must come from a recorded customer.`,
@@ -127,7 +127,7 @@ export function makeDraft(fn, args, ctx){
     const items = [], warns = [];
     for (const [idx, it] of raw.entries()){
       const fp = findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query}, aliases.products);
-      if (fp.options) return ask('product', it.product_query, w.chooseProduct(it.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})));
+      if (fp.options) return ask('product', it.product_query, (fp.partial ? w.closeProduct : w.chooseProduct)(it.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})));
       if (!fp.id) return fail(w.noProduct(it.product_query || it.product_id || ''));
       const pid = fp.id, p = S.products[pid], x = D.prod[pid] || {avail: 0, avg: 0};
       const q = n(it.qty); if (!(q > 0)) return fail(w.badQty(prodName(p)));
