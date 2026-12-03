@@ -13,7 +13,7 @@ import { understand, GeminiError } from './gemini.js';
 import { answer, words, esc } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
-const BOT_VERSION = '2026-12-03 · 1';
+const BOT_VERSION = '2026-12-03 · 2';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -87,7 +87,7 @@ export async function handle(update, env){
   try { r = await understand(env, S, {audio, text: audio ? null : text}); }
   catch (e){
     console.error(e);
-    if (e instanceof GeminiError && e.status === 429) return send(env, chat, '⏳ في كتير طلبات هلّق، جرّب بعد دقيقة.\nTrop de demandes, réessayez dans une minute.');
+    if (e instanceof GeminiError && [429, 500, 502, 503, 504].includes(e.status)) return send(env, chat, '⏳ خدمة الفهم عند Google مشغولة هلّق، جرّب بعد دقيقة.\nLe service de Google est occupé, réessayez dans une minute.');
     return send(env, chat, '⚠️ صار في مشكلة بالفهم، جرّب مرة تانية.\nUn problème est survenu, réessayez.');
   }
   const body = answer(r.name, r.args || {}, {S, D, core, today: todayStr()});
@@ -108,7 +108,7 @@ async function setup(url, env){
   } catch (e){ checks.webhook = 'error: ' + e.message; }
   try { const c = await loadRecords(env, {force: true}); checks.firestore = `ok: ${Object.keys(c.products || {}).length} products, ${Object.keys(c.sales || {}).length} sales, ${Object.keys(((c.config || {}).bot || {}).users || {}).length} people with access`; }
   catch (e){ checks.firestore = 'error: ' + e.message; }
-  try { const r = await understand(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.gemini = `ok: understood "${r.name}"`; }
+  try { const r = await understand(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.gemini = `ok: ${r.model} understood "${r.name}"`; }
   catch (e){ checks.gemini = 'error: ' + e.message; }
   return new Response(JSON.stringify(checks, null, 2), {headers: {'content-type': 'application/json; charset=utf-8'}});
 }

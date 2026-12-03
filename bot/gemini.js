@@ -66,23 +66,40 @@ ${accs.join('\n') || '(none yet)'}`;
 
 export class GeminiError extends Error { constructor(msg, status){ super(msg); this.status = status; } }
 
-// audio: {data: base64, mime} or null; text: typed message or null. Returns {name, args}.
+// Models to try in order. When one is overloaded or its free quota is used up, the next one answers;
+// all of them listen to audio and pick functions. GEMINI_MODEL (optional secret) goes first.
+const FALLBACK_MODELS = ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-3.1-flash-lite'];
+export const modelsToTry = env => [...new Set([...(env.GEMINI_MODEL ? String(env.GEMINI_MODEL).split(/[\s,]+/) : []), ...FALLBACK_MODELS].filter(Boolean))];
+const BUSY = new Set([429, 500, 502, 503, 504]);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// audio: {data: base64, mime} or null; text: typed message or null. Returns {name, args, model}.
 export async function understand(env, S, {audio, text}){
-  const model = env.GEMINI_MODEL || 'gemini-3.5-flash';
   const parts = audio ? [{inline_data: {mime_type: audio.mime || 'audio/ogg', data: audio.data}}, {text: 'Voice note from the owner.'}] : [{text: String(text || '').slice(0, 2000)}];
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
-    body: JSON.stringify({
-      system_instruction: {parts: [{text: systemPrompt(S)}]},
-      contents: [{role: 'user', parts}],
-      tools: [{function_declarations: TOOLS}],
-      tool_config: {function_calling_config: {mode: 'ANY'}},
-      generation_config: {temperature: 0}
-    })
+  const body = JSON.stringify({
+    system_instruction: {parts: [{text: systemPrompt(S)}]},
+    contents: [{role: 'user', parts}],
+    tools: [{function_declarations: TOOLS}],
+    tool_config: {function_calling_config: {mode: 'ANY'}},
+    generation_config: {temperature: 0}
   });
-  const j = await res.json().catch(() => null);
-  if (!res.ok) throw new GeminiError((j && j.error && j.error.message) || `Gemini error ${res.status}`, res.status);
-  const call = (((j && j.candidates && j.candidates[0] && j.candidates[0].content) || {}).parts || []).map(p => p.functionCall || p.function_call).find(Boolean);
-  if (!call) return {name: 'unclear', args: {lang: 'ar', heard: ''}};
-  return {name: call.name, args: call.args || {}};
+  const models = modelsToTry(env);
+  let last = null;
+  // every model once, then the first one again after a short pause
+  for (const [n, model] of [...models, models[0]].entries()){
+    if (n === models.length) await wait(1500);
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY}, body
+    });
+    const j = await res.json().catch(() => null);
+    if (!res.ok){
+      last = new GeminiError((j && j.error && j.error.message) || `Gemini error ${res.status}`, res.status);
+      if (BUSY.has(res.status) || res.status === 404) continue; // busy, out of free quota, or a model name Google retired
+      throw last;                                               // a wrong key or a bad request won't get better on another model
+    }
+    const call = (((j && j.candidates && j.candidates[0] && j.candidates[0].content) || {}).parts || []).map(p => p.functionCall || p.function_call).find(Boolean);
+    if (!call) return {name: 'unclear', args: {lang: 'ar', heard: ''}, model};
+    return {name: call.name, args: call.args || {}, model};
+  }
+  throw last || new GeminiError('Gemini did not answer', 503);
 }
