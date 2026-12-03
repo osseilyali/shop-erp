@@ -13,6 +13,8 @@ Stock, market purchases and imports (with landed cost), sales and invoices, cust
 |---|---|
 | `index.html` | Page layout and styles |
 | `app.js` | All screens and business logic |
+| `core.js` | The calculations (stock, balances, accounts, profit), shared with the bot |
+| `bot/` | Telegram voice assistant (Cloudflare Worker) |
 | `config.js` | The shop's Firebase settings and the owner's email |
 | `firestore.rules` | Who may read and write the data (paste into Firebase) |
 | `sw.js` | Keeps the app's files on the device so it opens offline |
@@ -54,6 +56,10 @@ Any sale can carry photos and PDFs (market receipt, client's list): attach them 
 ## Deliver later
 
 When a customer pays (in full or in part) but takes the goods later, choose **Deliver later** on the sale. The invoice, payment and profit are recorded on the sale day, but the goods stay in stock, kept for that customer: Stock shows them as "kept", they don't count in stock value, and the sale screen offers only the free quantity. From the invoice, **Record delivery** takes them out of stock on the delivery date — all at once or in parts — and prints a *bon de livraison* to sign. Dashboard and Sales list what is still waiting. A normal sale can be switched to deliver later from its invoice.
+
+## Voice assistant (Telegram)
+
+The `bot/` folder is a Telegram bot the owner can ask questions by voice note (Lebanese Arabic, French) or text: sales and profit, stock, who owes what, money in the accounts, deliveries. It runs free on Cloudflare Workers and uses `core.js`, the same calculations as the app. Setup and details: [bot/README.md](bot/README.md).
 
 ## Dollar rate
 

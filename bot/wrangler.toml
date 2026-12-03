@@ -1,0 +1,9 @@
+# Cloudflare Worker for the shop's Telegram bot. Deployed by Cloudflare from this folder of the GitHub repository.
+# Secrets are set in the Cloudflare dashboard (Worker → Settings → Variables and Secrets), never here.
+name = "shop-erp-bot"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+keep_vars = true
+
+[observability]
+enabled = true

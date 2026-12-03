@@ -1,0 +1,217 @@
+// What the bot replies. Every number comes from core.js (the same calculations as the app); the AI only
+// decides which question was asked and which product, customer or period it is about.
+import { sum, money, qtyFmt, todayStr, invNoS } from '../core.js';
+
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+const gnf = n => money(n).replace(/,/g, ' ');
+const qty = n => qtyFmt(n).replace(/,/g, ' ');
+const MAX_LINES = 12;
+
+/* ----- words in each language (Arabic is written the way it is said in Lebanon, kept simple) ----- */
+const W = {
+  ar: {
+    days: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
+    today: 'اليوم', yesterday: 'مبارح', this_week: 'هالجمعة', last_week: 'الجمعة الماضية', this_month: 'هالشهر', last_month: 'الشهر الماضي', this_year: 'هالسنة', all: 'من الأول لهلّق',
+    sales: 'المبيعات', invoices: n => n === 1 ? 'فاتورة وحدة' : n === 2 ? 'فاتورتين' : n <= 10 ? `${n} فواتير` : `${n} فاتورة`, comma: '، ', cogs: 'كلفة البضاعة', gross: 'الربح الإجمالي', expenses: 'المصاريف', net: 'صافي الربح', cashIn: 'المقبوض',
+    noSales: 'ما في مبيعات', inStock: 'بالمخزن', kept: n => `${n} محجوزة للزباين`, free: n => `${n} متاحة`, price: 'سعر البيع', avg: 'متوسط الكلفة', special: 'طلبية خاصة، ما إلها مخزون',
+    noProduct: q => `ما لقيت منتج بهالاسم${q ? `: «${esc(q)}»` : ''}.`, more: n => `… و${n} غيرن`,
+    owes: 'عليه', credit: 'إلو عندنا (دفع زيادة)', settled: 'ما عليه شي', unpaid: 'فواتير مش مدفوعة', lastPay: 'آخر دفعة', noCustomer: q => `ما لقيت زبون بهالاسم${q ? `: «${esc(q)}»` : ''}.`,
+    debtors: 'الزباين اللي عليهم مصاري', totalOwed: 'المجموع', nobodyOwes: 'ما في حدا عليه مصاري. 👍',
+    weOwe: 'علينا لـ', suppliersOwed: 'شو علينا للموردين', noSupplier: q => `ما لقيت مورّد بهالاسم${q ? `: «${esc(q)}»` : ''}.`, weOweNothing: 'ما علينا شي لحدا.', supSettled: 'ما علينا شي',
+    money: 'المصاري بالحسابات', totalGnf: 'المجموع بالفرنك',
+    toDeliver: 'ناطرين تسليم', nothingToDeliver: 'كل البضاعة مسلّمة، ما في شي ناطر. ✅', soldOn: 'انباعت',
+    low: 'بضاعة قرّبت تخلص', noLow: 'ما في بضاعة ناقصة. ✅', left: 'باقي',
+    recent: 'آخر المبيعات', paid: 'مدفوعة', partly: 'مدفوع قسم', unpaidOne: 'مش مدفوعة', voided: 'ملغاة',
+    best: 'الأكثر مبيعاً', expList: 'المصاريف', noExp: 'ما في مصاريف',
+    recordLater: 'التسجيل بالصوت (بيع، مصروف، دفعة…) جايي بالمرحلة الجاية. هلّق فيك تسألني بس. سجّلها من التطبيق هالمرة. 🙏',
+    unclear: 'ما فهمت عليك منيح. جرّب تسأل مثلاً: «قدّيش بعنا اليوم؟» أو «قدّيش باقي برادات LG؟» أو «قدّيش عليه محمد؟»',
+    heard: 'سمعت'
+  },
+  fr: {
+    days: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+    today: "Aujourd'hui", yesterday: 'Hier', this_week: 'Cette semaine', last_week: 'La semaine dernière', this_month: 'Ce mois-ci', last_month: 'Le mois dernier', this_year: 'Cette année', all: 'Depuis le début',
+    sales: 'Ventes', invoices: n => `${n} facture${n === 1 ? '' : 's'}`, cogs: 'Coût des marchandises', gross: 'Bénéfice brut', expenses: 'Dépenses', net: 'Bénéfice net', cashIn: 'Encaissé',
+    comma: ', ', noSales: 'Aucune vente', inStock: 'En stock', kept: n => `${n} réservé${n === '1' ? '' : 's'} pour des clients`, free: n => `${n} libre${n === '1' ? '' : 's'}`, price: 'Prix', avg: 'Coût moyen', special: 'commande spéciale, pas de stock',
+    noProduct: q => `Aucun produit trouvé${q ? ` pour « ${esc(q)} »` : ''}.`, more: n => `… et ${n} autre${n === 1 ? '' : 's'}`,
+    owes: 'Doit', credit: 'A une avance', settled: 'Ne doit rien', unpaid: 'Factures impayées', lastPay: 'Dernier paiement', noCustomer: q => `Aucun client trouvé${q ? ` pour « ${esc(q)} »` : ''}.`,
+    debtors: 'Clients qui doivent de l’argent', totalOwed: 'Total', nobodyOwes: 'Personne ne doit d’argent. 👍',
+    weOwe: 'On doit à', suppliersOwed: 'Ce qu’on doit aux fournisseurs', noSupplier: q => `Aucun fournisseur trouvé${q ? ` pour « ${esc(q)} »` : ''}.`, weOweNothing: 'On ne doit rien à personne.', supSettled: 'On ne lui doit rien',
+    money: 'Argent dans les comptes', totalGnf: 'Total en GNF',
+    toDeliver: 'En attente de livraison', nothingToDeliver: 'Tout est livré, rien en attente. ✅', soldOn: 'vendu le',
+    low: 'Stock bas', noLow: 'Aucun produit en stock bas. ✅', left: 'reste',
+    recent: 'Dernières ventes', paid: 'payée', partly: 'payée en partie', unpaidOne: 'impayée', voided: 'annulée',
+    best: 'Meilleures ventes', expList: 'Dépenses', noExp: 'Aucune dépense',
+    recordLater: 'L’enregistrement par la voix (vente, dépense, paiement…) arrive à la prochaine étape. Pour l’instant je réponds seulement aux questions : enregistrez-le dans l’application. 🙏',
+    unclear: 'Je n’ai pas bien compris. Essayez par exemple : « Combien on a vendu aujourd’hui ? », « Combien il reste de frigos LG ? » ou « Combien doit Mamadou ? »',
+    heard: 'Entendu'
+  }
+};
+W.en = {...W.fr,
+  days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  today: 'Today', yesterday: 'Yesterday', this_week: 'This week', last_week: 'Last week', this_month: 'This month', last_month: 'Last month', this_year: 'This year', all: 'Since the start',
+  sales: 'Sales', invoices: n => `${n} invoice${n === 1 ? '' : 's'}`, cogs: 'Cost of goods', gross: 'Gross profit', expenses: 'Expenses', net: 'Net profit', cashIn: 'Money received',
+  noSales: 'No sales', inStock: 'In stock', kept: n => `${n} kept for customers`, free: n => `${n} free`, price: 'Price', avg: 'Average cost', special: 'special order, no stock',
+  noProduct: q => `No product found${q ? ` for “${esc(q)}”` : ''}.`, more: n => `… and ${n} more`,
+  owes: 'Owes', credit: 'Has paid in advance', settled: 'Owes nothing', unpaid: 'Unpaid invoices', lastPay: 'Last payment', noCustomer: q => `No customer found${q ? ` for “${esc(q)}”` : ''}.`,
+  debtors: 'Customers who owe money', totalOwed: 'Total', nobodyOwes: 'Nobody owes money. 👍',
+  weOwe: 'We owe', suppliersOwed: 'What we owe suppliers', noSupplier: q => `No supplier found${q ? ` for “${esc(q)}”` : ''}.`, weOweNothing: 'We owe nothing to anyone.', supSettled: 'We owe them nothing',
+  money: 'Money in the accounts', totalGnf: 'Total in GNF',
+  toDeliver: 'Waiting for delivery', nothingToDeliver: 'Everything is delivered. ✅', soldOn: 'sold',
+  low: 'Low stock', noLow: 'Nothing is low. ✅', left: 'left',
+  recent: 'Latest sales', paid: 'paid', partly: 'partly paid', unpaidOne: 'unpaid', voided: 'void',
+  best: 'Best sellers', expList: 'Expenses', noExp: 'No expenses',
+  recordLater: 'Recording by voice (sales, expenses, payments…) comes in the next step. For now I only answer questions: please record it in the app. 🙏',
+  unclear: 'I didn’t quite get that. Try: “How much did we sell today?”, “How many LG fridges are left?” or “How much does Mamadou owe?”',
+  heard: 'Heard'
+};
+export const words = lang => W[lang] || W.ar;
+
+/* ----- dates and periods ----- */
+const shift = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const dow = d => new Date(d + 'T12:00:00Z').getUTCDay();
+const dayLabel = (d, w) => `${w.days[dow(d)]} ${+d.slice(8)}/${+d.slice(5, 7)}`;
+export function period(p = {}, today = todayStr()){
+  const kind = p.period || 'today';
+  const monday = shift(today, -((dow(today) + 6) % 7));
+  const lastMonth = (() => { const [y, m] = today.slice(0, 7).split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; })();
+  switch (kind){
+    case 'yesterday': { const d = shift(today, -1); return {kind, pred: x => x === d, from: d}; }
+    case 'this_week': return {kind, pred: x => x >= monday && x <= today, from: monday};
+    case 'last_week': { const a = shift(monday, -7), b = shift(monday, -1); return {kind, pred: x => x >= a && x <= b, from: a, to: b}; }
+    case 'this_month': return {kind, pred: x => x.slice(0, 7) === today.slice(0, 7)};
+    case 'last_month': return {kind, pred: x => x.slice(0, 7) === lastMonth};
+    case 'this_year': return {kind, pred: x => x.slice(0, 4) === today.slice(0, 4)};
+    case 'all': return {kind, pred: () => true};
+    case 'day': if (/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') && p.date <= today) return {kind, pred: x => x === p.date, from: p.date}; return {kind: 'today', pred: x => x === today, from: today};
+    default: return {kind: 'today', pred: x => x === today, from: today};
+  }
+}
+const periodTitle = (pr, w) => pr.kind === 'day' ? dayLabel(pr.from, w) : pr.kind === 'today' || pr.kind === 'yesterday' ? `${w[pr.kind]} (${dayLabel(pr.from, w)})` : w[pr.kind];
+
+/* ----- finding things by name ----- */
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
+function search(obj, ids, q, fields){
+  const hit = (ids || []).filter(id => obj[id]);
+  if (hit.length) return hit;
+  const words = norm(q).split(' ').filter(w => w.length > 1);
+  if (!words.length) return [];
+  return Object.keys(obj).filter(id => { const t = norm(fields(obj[id])); return words.every(w => t.includes(w)); });
+}
+const prodName = p => [p.name, p.brand, p.sku].filter(Boolean).join(' · ');
+
+/* ----- the answers ----- */
+export function answer(fn, args, ctx){
+  const {S, D, core, today} = ctx, w = words(args.lang), out = [];
+  const more = (list, n = MAX_LINES) => list.length > n ? [w.more(list.length - n)] : [];
+  switch (fn){
+    case 'report': {
+      const pr = period(args, today), st = core.periodStats(D, x => pr.pred(x));
+      out.push(`📊 <b>${esc(periodTitle(pr, w))}</b>`);
+      if (!st.count && !st.expenses) { out.push(w.noSales + '.'); break; }
+      out.push(`${w.sales}: <b>${gnf(st.revenue)} GNF</b> (${w.invoices(st.count)})`, `${w.cogs}: ${gnf(st.cogs)}`, `${w.gross}: <b>${gnf(st.gross)}</b>`, `${w.expenses}: ${gnf(st.expenses)}`, `${w.net}: <b>${gnf(st.net)} GNF</b>`, `${w.cashIn}: ${gnf(st.cashIn)} GNF`);
+      break;
+    }
+    case 'best_sellers': {
+      const pr = period(args, today), agg = {};
+      for (const s of D.sales) if (!s.void && pr.pred(s.date)) for (const i of s.items){ const k = i.productId || i.name; const a = agg[k] || (agg[k] = {name: i.name, qty: 0, rev: 0, profit: 0}); a.qty += i.qty; a.rev += i.qty * i.price; a.profit += i.qty * (i.price - i.cost); }
+      const rows = Object.entries(agg).sort((a, b) => b[1].rev - a[1].rev);
+      out.push(`🏆 <b>${w.best} · ${esc(periodTitle(pr, w))}</b>`);
+      if (!rows.length) { out.push(w.noSales + '.'); break; }
+      rows.slice(0, 8).forEach(([k, a], n) => { const p = S.products[k]; out.push(`${n + 1}. ${esc(p ? prodName(p) : a.name)} · ${qty(a.qty)} · ${gnf(a.rev)} (${w.gross.toLowerCase()} ${gnf(a.profit)})`); });
+      break;
+    }
+    case 'expenses': {
+      const pr = period(args, today), st = core.periodStats(D, x => pr.pred(x)), byCat = {};
+      for (const e of st.ex) byCat[e.category || '—'] = (byCat[e.category || '—'] || 0) + e.amount;
+      out.push(`🧾 <b>${w.expList} · ${esc(periodTitle(pr, w))}</b>`);
+      if (!st.ex.length) { out.push(w.noExp + '.'); break; }
+      Object.entries(byCat).sort((a, b) => b[1] - a[1]).forEach(([c, v]) => out.push(`• ${esc(c)}: ${gnf(v)}`));
+      out.push(`<b>${w.totalOwed}: ${gnf(st.expenses)} GNF</b>`);
+      break;
+    }
+    case 'stock': {
+      const ids = search(S.products, args.product_ids, args.query, p => `${p.name} ${p.brand} ${p.sku} ${p.category}`).filter(id => S.products[id].active !== false);
+      if (!ids.length) { out.push(w.noProduct(args.query)); break; }
+      ids.slice(0, MAX_LINES).forEach(id => {
+        const p = S.products[id], x = D.prod[id] || {stock: 0, reserved: 0, avail: 0, avg: 0};
+        if (p.special) { out.push(`📦 <b>${esc(prodName(p))}</b>\n${w.special}`); return; }
+        const kept = x.reserved ? ` (${w.kept(qty(x.reserved))}${w.comma}${w.free(qty(x.avail))})` : '';
+        out.push(`📦 <b>${esc(prodName(p))}</b>\n${w.inStock}: <b>${qty(x.stock)}</b>${kept}${+p.price ? `\n${w.price}: ${gnf(p.price)}` : ''}${x.avg ? ` · ${w.avg}: ${gnf(x.avg)}` : ''}`);
+      });
+      out.push(...more(ids));
+      break;
+    }
+    case 'low_stock': {
+      const ids = Object.keys(S.products).filter(id => { const p = S.products[id], x = D.prod[id]; if (!p || !x || p.active === false || p.special) return false; const min = +p.min || 0; return min > 0 ? x.avail <= min : (x.moves > 0 && x.avail <= 0); })
+        .sort((a, b) => D.prod[a].avail - D.prod[b].avail);
+      out.push(`⚠️ <b>${w.low}</b>`);
+      if (!ids.length) { out.push(w.noLow); break; }
+      ids.slice(0, MAX_LINES).forEach(id => out.push(`• ${esc(prodName(S.products[id]))}: ${w.left} ${qty(D.prod[id].avail)}`));
+      out.push(...more(ids));
+      break;
+    }
+    case 'customer': {
+      const ids = search(S.customers, args.customer_id ? [args.customer_id] : [], args.query, c => `${c.name} ${c.phone}`);
+      if (!ids.length) { out.push(w.noCustomer(args.query)); break; }
+      ids.slice(0, 3).forEach(id => {
+        const c = S.customers[id], bal = D.custBal[id] || 0;
+        out.push(`👤 <b>${esc(c.name)}</b>${c.phone ? ` · ${esc(c.phone)}` : ''}`);
+        out.push(bal > 0.5 ? `${w.owes}: <b>${gnf(bal)} GNF</b>` : bal < -0.5 ? `${w.credit}: <b>${gnf(-bal)} GNF</b>` : w.settled);
+        const unpaid = D.sales.filter(s => !s.void && s.customerId === id && (D.invRemain[s.id] || 0) > 0.5).sort((a, b) => a.date < b.date ? -1 : 1);
+        if (unpaid.length) out.push(`${w.unpaid}:\n` + unpaid.slice(0, 6).map(s => `• ${invNoS(s)} (${dayLabel(s.date, w)}): ${gnf(D.invRemain[s.id])}`).join('\n') + (unpaid.length > 6 ? `\n${w.more(unpaid.length - 6)}` : ''));
+        const pays = D.payments.filter(p => !p.void && p.customerId === id).sort((a, b) => a.date < b.date ? 1 : -1);
+        if (pays.length) out.push(`${w.lastPay}: ${gnf(pays[0].amount)} · ${dayLabel(pays[0].date, w)}`);
+      });
+      break;
+    }
+    case 'debtors': {
+      const rows = Object.entries(D.custBal).filter(([id, b]) => b > 0.5 && S.customers[id]).sort((a, b) => b[1] - a[1]);
+      out.push(`💳 <b>${w.debtors}</b>`);
+      if (!rows.length) { out.push(w.nobodyOwes); break; }
+      rows.slice(0, MAX_LINES).forEach(([id, b], n) => out.push(`${n + 1}. ${esc(S.customers[id].name)}: ${gnf(b)}`));
+      out.push(...more(rows), `<b>${w.totalOwed}: ${gnf(sum(rows, r => r[1]))} GNF</b>`);
+      break;
+    }
+    case 'supplier': {
+      if (args.supplier_id || args.query){
+        const ids = search(S.suppliers, args.supplier_id ? [args.supplier_id] : [], args.query, x => x.name);
+        if (!ids.length) { out.push(w.noSupplier(args.query)); break; }
+        ids.slice(0, 3).forEach(id => { const b = D.supBal[id] || 0; out.push(`🏪 <b>${esc(S.suppliers[id].name)}</b>\n${b > 0.5 ? `${w.weOwe} ${esc(S.suppliers[id].name)}: <b>${gnf(b)} GNF</b>` : w.supSettled}`); });
+        break;
+      }
+      const rows = Object.entries(D.supBal).filter(([id, b]) => b > 0.5 && S.suppliers[id]).sort((a, b) => b[1] - a[1]);
+      out.push(`🏪 <b>${w.suppliersOwed}</b>`);
+      if (!rows.length) { out.push(w.weOweNothing); break; }
+      rows.slice(0, MAX_LINES).forEach(([id, b]) => out.push(`• ${esc(S.suppliers[id].name)}: ${gnf(b)}`));
+      out.push(...more(rows), `<b>${w.totalOwed}: ${gnf(sum(rows, r => r[1]))} GNF</b>`);
+      break;
+    }
+    case 'money': {
+      const accs = Object.entries(S.accounts).filter(([id, a]) => a.active !== false && D.acc[id] && (!args.account_id || id === args.account_id));
+      out.push(`💰 <b>${w.money}</b>`);
+      accs.forEach(([id, a]) => { const x = D.acc[id]; out.push(`• ${esc(a.name)}: <b>${x.cur === 'USD' ? '$' + qty(Math.round(x.bal * 100) / 100) : gnf(x.bal) + ' GNF'}</b>`); });
+      if (accs.length > 1) out.push(`${w.totalGnf}: <b>${gnf(sum(accs.filter(([id]) => D.acc[id].cur !== 'USD'), ([id]) => D.acc[id].bal))} GNF</b>`);
+      break;
+    }
+    case 'deliveries': {
+      const list = D.sales.filter(s => !s.void && s.pending > 0 && (!args.customer_id || s.customerId === args.customer_id)).sort((a, b) => a.date < b.date ? -1 : 1);
+      out.push(`🚚 <b>${w.toDeliver}</b>`);
+      if (!list.length) { out.push(w.nothingToDeliver); break; }
+      list.slice(0, MAX_LINES).forEach(s => out.push(`• ${esc(core.custName(s))} · ${invNoS(s)} (${w.soldOn} ${dayLabel(s.date, w)}): ${esc(s.items.filter(i => i.pending > 0).map(i => `${i.name} × ${qty(i.pending)}`).join(', '))}`));
+      out.push(...more(list));
+      break;
+    }
+    case 'recent_sales': {
+      const n = Math.min(Math.max(+args.count || 5, 1), MAX_LINES);
+      const list = D.sales.filter(s => !args.customer_id || s.customerId === args.customer_id).sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(b.at || '').localeCompare(String(a.at || ''))).slice(0, n);
+      out.push(`🧾 <b>${w.recent}</b>`);
+      if (!list.length) { out.push(w.noSales + '.'); break; }
+      list.forEach(s => { const st = s.void ? w.voided : s.balance <= 0.5 ? w.paid : s.paid > 0 ? w.partly : w.unpaidOne; out.push(`• ${invNoS(s)} · ${dayLabel(s.date, w)} · ${esc(core.custName(s))}: ${gnf(s.total)} (${st})`); });
+      break;
+    }
+    case 'record_request': out.push(w.recordLater); break;
+    default: out.push(w.unclear);
+  }
+  return out.join('\n');
+}
+export { esc, dayLabel, shift };

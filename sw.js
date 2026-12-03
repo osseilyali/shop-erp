@@ -1,7 +1,7 @@
 // Keeps the app's own files on the device so it opens with no internet.
 // Firebase traffic is never touched here; Firestore keeps its own offline copy of the data.
-const CACHE = 'shop-erp-v20';
-const SHELL = ['./', './index.html', './app.js', './config.js', './vendor/firebase.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'shop-erp-v21';
+const SHELL = ['./', './index.html', './app.js', './core.js', './config.js', './vendor/firebase.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
