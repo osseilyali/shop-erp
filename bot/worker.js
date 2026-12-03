@@ -5,15 +5,21 @@
 //   WEBHOOK_SECRET            any long random text; also protects the /setup address
 //   PAIR_CODE                 the code a person sends once ("/start CODE") to get access
 //   FIREBASE_SERVICE_ACCOUNT  the JSON key of a Firebase service account
-//   GEMINI_API_KEY            Google AI Studio key
-//   GEMINI_MODEL              optional, defaults to gemini-3.5-flash
+//   ANTHROPIC_API_KEY         Claude, which works out the question (same account as Deftere)
+//   OPENAI_API_KEY            OpenAI, which turns voice notes into text (same account as Deftere)
+//   optional: CLAUDE_MODEL, OPENAI_TRANSCRIBE_MODEL, AI_PROVIDER ("claude" or "gemini"),
+//             GEMINI_API_KEY and GEMINI_MODEL (Google instead of Claude + OpenAI), ALLOWED_USERS
 import { makeCore, todayStr } from '../core.js';
 import { loadRecords, asState, mergeDoc } from './firestore.js';
-import { understand, GeminiError } from './gemini.js';
+import { understand as geminiUnderstand } from './gemini.js';
+import { understandWithClaude } from './claude.js';
 import { answer, words, esc } from './answers.js';
 
 const MAX_VOICE_SECONDS = 180;
-const BOT_VERSION = '2026-12-03 · 3';
+const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
+export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
+const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
+const BOT_VERSION = '2026-12-03 · 4';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -84,11 +90,13 @@ export async function handle(update, env){
   }
   const S = asState(cols), core = makeCore(S), D = core.derive();
   let r;
-  try { r = await understand(env, S, {audio, text: audio ? null : text}); }
+  try { r = await understandAny(env, S, {audio, text: audio ? null : text}); }
   catch (e){
     console.error(e);
-    if (e instanceof GeminiError && [429, 500, 502, 503, 504].includes(e.status)) return send(env, chat, '⏳ خدمة الفهم عند Google مشغولة هلّق، جرّب بعد دقيقة.\nLe service de Google est occupé, réessayez dans une minute.');
-    return send(env, chat, '⚠️ صار في مشكلة بالفهم، جرّب مرة تانية.\nUn problème est survenu, réessayez.');
+    const who = e.who === 'openai' ? 'OpenAI' : e.who === 'claude' ? 'Claude' : providerOf(env) === 'gemini' ? 'Google' : 'network', code = `${who} ${e.status || ''}`.trim();
+    if (BUSY.has(e.status) && !/quota|billing|credit/i.test(e.message)) return send(env, chat, `⏳ خدمة الذكاء الاصطناعي مشغولة هلّق، جرّب بعد دقيقة.\nLe service d’IA est occupé, réessayez dans une minute. (${code})`);
+    await mergeDoc(env, 'config', 'bot', {lastError: {at: new Date().toISOString(), message: String(e.message || e).slice(0, 400)}}, [['lastError']]).catch(() => {});
+    return send(env, chat, `⚠️ ما قدرت إفهم هالرسالة، خبّر سمير.\nJe n’ai pas pu traiter ce message, prévenez Samer. (${code})`);
   }
   const body = answer(r.name, r.args || {}, {S, D, core, today: todayStr()});
   const heard = audio && r.args && r.args.heard ? `🎙️ <i>${esc(r.args.heard)}</i>\n\n` : '';
@@ -107,7 +115,9 @@ async function reportError(env, update, e){
 // /setup?key=WEBHOOK_SECRET: points Telegram at this worker and checks every connection.
 async function setup(url, env){
   const checks = {version: BOT_VERSION};
-  const need = ['TELEGRAM_TOKEN', 'WEBHOOK_SECRET', 'PAIR_CODE', 'FIREBASE_SERVICE_ACCOUNT', 'GEMINI_API_KEY'];
+  const provider = providerOf(env);
+  checks.ai_provider = provider === 'gemini' ? 'Google Gemini' : 'OpenAI (voice to text) + Claude (understanding)';
+  const need = ['TELEGRAM_TOKEN', 'WEBHOOK_SECRET', 'PAIR_CODE', 'FIREBASE_SERVICE_ACCOUNT', ...(provider === 'gemini' ? ['GEMINI_API_KEY'] : ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'])];
   checks.secrets = Object.fromEntries(need.map(k => [k, env[k] ? 'set' : 'MISSING']));
   const info = await tg(env, 'getWebhookInfo').catch(() => null);
   try { const me = await tg(env, 'getMe'); checks.telegram = me.ok ? `ok: @${me.result.username}` : 'token refused: ' + (me.description || ''); } catch (e){ checks.telegram = 'error: ' + e.message; }
@@ -123,8 +133,17 @@ async function setup(url, env){
     checks.firestore = `ok: ${Object.keys(c.products || {}).length} products, ${Object.keys(c.sales || {}).length} sales, ${Object.keys(bot.users || {}).length} people with access`;
     if (bot.lastError) checks.last_bot_error = `${bot.lastError.at}: ${bot.lastError.message}`;
   } catch (e){ checks.firestore = 'error: ' + e.message; }
-  try { const r = await understand(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.gemini = `ok: ${r.model} understood "${r.name}"`; }
-  catch (e){ checks.gemini = 'error: ' + e.message; }
+  try { const r = await understandAny(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.understanding = `ok: ${r.model} understood "${r.name}"`; }
+  catch (e){ checks.understanding = 'error: ' + e.message; }
+  if (provider !== 'gemini'){
+    // checks the OpenAI key without spending anything
+    try {
+      const res = await fetch('https://api.openai.com/v1/models', {headers: {authorization: 'Bearer ' + env.OPENAI_API_KEY}});
+      const j = await res.json().catch(() => null);
+      const ids = new Set(((j && j.data) || []).map(m => m.id));
+      checks.voice = res.ok ? `ok: OpenAI key accepted${ids.size ? ` (${['gpt-transcribe', 'gpt-4o-transcribe', 'whisper-1'].filter(m => ids.has(m)).join(', ') || 'no transcription model listed'})` : ''}` : `error: OpenAI ${res.status} ${(j && j.error && (j.error.code || j.error.message)) || ''}`;
+    } catch (e){ checks.voice = 'error: ' + e.message; }
+  }
   return new Response(JSON.stringify(checks, null, 2), {headers: {'content-type': 'application/json; charset=utf-8'}});
 }
 
