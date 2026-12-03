@@ -1,6 +1,6 @@
 // The same pipeline as Deftere: OpenAI turns the voice note into text ("the ears"), Claude works out the question ("the brain").
 // Both are paid per use from the accounts already funded for Deftere; neither uses the requests to train its models.
-import { TOOLS, systemPrompt } from './gemini.js';
+import { TOOLS, systemPrompt, waitingNote } from './gemini.js';
 
 export class AIError extends Error { constructor(msg, status, who){ super(msg); this.status = status; this.who = who; } }
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
@@ -92,14 +92,14 @@ export async function claudeUnderstand(env, S, message){
 }
 
 // Voice: transcribe, then Claude reads the text. Text: Claude directly. `heard` is the exact transcript.
-export async function understandWithClaude(env, S, {audio, text}){
+export async function understandWithClaude(env, S, {audio, text, waiting}){
   let heard = '', ears = '';
   if (audio){
     const t = await transcribe(env, audio, transcriptionHint(S));
     heard = t.text; ears = t.model;
     if (!heard) return {name: 'unclear', args: {lang: 'ar', heard: ''}, model: ears};
   }
-  const message = audio ? `Transcript of the owner's voice note (it may contain transcription mistakes; judge by sound and meaning). In "heard", rewrite it with names in Latin letters and numbers as digits:\n«${heard}»` : String(text || '').slice(0, 2000);
+  const message = waitingNote(waiting) + (audio ? `Transcript of the owner's voice note (it may contain transcription mistakes; judge by sound and meaning). In "heard", rewrite it with names in Latin letters and numbers as digits:\n«${heard}»` : String(text || '').slice(0, 2000));
   const r = await claudeUnderstand(env, S, message);
   // the AI's version keeps his Arabic but writes names in Latin letters and numbers as digits; the raw transcript is the fallback
   if (audio) r.args = {...r.args, heard: String(r.args.heard || '').trim() || heard};

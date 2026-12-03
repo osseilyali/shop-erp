@@ -22,7 +22,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 9';
+const BOT_VERSION = '2026-12-03 · 10';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -42,7 +42,7 @@ const HELP = {
 • «دفعت 150 ألف نقل من الصندوق»
 • «كريم دفع 500 ألف على أورانج موني»
 • «كريم أخد البرّاد اللي كان ناطر»
-قبل ما سجّل شي بفرجيك ياه وبتكبس ✅.`,
+قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
 • « Combien on a vendu aujourd’hui ? » ou « Quel bénéfice ce mois-ci ? »
 • « Combien il reste de frigos LG ? »
@@ -54,7 +54,7 @@ Et vous pouvez enregistrer :
 • « Dépense : transport 150 000 depuis la caisse »
 • « Karim a payé 500 000 sur Orange Money »
 • « Karim a récupéré le frigo qui attendait »
-Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅.`
+Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };
 const LOCKED = '🔒 هيدا البوت خاص بالمحل. ابعت /start مع رمز الدخول.\n🔒 Bot privé. Envoyez /start suivi du code d’accès.';
 
@@ -103,8 +103,9 @@ export async function handle(update, env, origin = ''){
     catch (e){ console.error(e); return send(env, chat, '⚠️ ما قدرت إفتح الرسالة الصوتية، جرّب مرة تانية.\nImpossible de lire le message vocal, réessayez.'); }
   }
   const S = asState(cols), core = makeCore(S), D = core.derive();
+  const waiting = await waitingCard(env, uid).catch(e => { console.error(e); return null; });
   let r;
-  try { r = await understandAny(env, S, {audio, text: audio ? null : text}); }
+  try { r = await understandAny(env, S, {audio, text: audio ? null : text, waiting: waiting && {fn: waiting.data.fn, args: waiting.data.args}}); }
   catch (e){
     console.error(e);
     const who = e.who === 'openai' ? 'OpenAI' : e.who === 'claude' ? 'Claude' : providerOf(env) === 'gemini' ? 'Google' : 'network', code = `${who} ${e.status || ''}`.trim();
@@ -114,8 +115,15 @@ export async function handle(update, env, origin = ''){
   }
   const heard = audio && r.args && r.args.heard ? `🎙️ <i>${esc(r.args.heard)}</i>\n\n` : '';
   const replyTo = {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}};
+  if (r.name === 'cancel_card'){
+    const w = rwords((r.args && r.args.lang) || (waiting && waiting.data.lang) || 'ar');
+    if (!waiting) return send(env, chat, heard + w.nothingWaiting, replyTo);
+    return send(env, chat, heard + (await closeCard(env, waiting, 'cancelled', w.cancelled) ? w.cancelled : w.already), replyTo);
+  }
   if (/^record_(sale|expense|payment|delivery)$/.test(r.name)){
     const args = r.args || {}, d = makeDraft(r.name, args, {S, D, core, today: todayStr(), aliases: aliasesOf(cols)});
+    // a correction to the waiting card: the old card is closed once the new one is ready (a failed one leaves it as it was)
+    const replaces = waiting && args.edits_card ? waiting : null;
     if (!d || (!d.ok && !d.ask)) return send(env, chat, heard + (d ? d.text : answer('unclear', args, {S, D, core, today: todayStr()})), replyTo);
     // Keep the draft until he taps; nothing touches the shop's records before ✅.
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -123,13 +131,35 @@ export async function handle(update, env, origin = ''){
     await ensureButtons(env, origin);
     if (d.ask){
       await commit(env, [{col: 'botdrafts', id, data: {...base, status: 'choosing', ask: d.ask, text: heard + d.ask.title}, mustNotExist: true}]);
-      return send(env, chat, heard + d.ask.title, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, d.ask, d.lang)}});
+      if (replaces) await closeCard(env, replaces, 'replaced', rwords(d.lang).replaced);
+      return openCard(env, uid, id, await send(env, chat, heard + d.ask.title, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, d.ask, d.lang)}}));
     }
     const card = heard + d.text, w = rwords(d.lang);
     await commit(env, [{col: 'botdrafts', id, data: {...base, kind: d.kind, plan: d.plan, text: card, status: 'pending'}, mustNotExist: true}]);
-    return send(env, chat, card, {...replyTo, reply_markup: {inline_keyboard: confirmButtons(id, w)}});
+    if (replaces) await closeCard(env, replaces, 'replaced', w.replaced);
+    return openCard(env, uid, id, await send(env, chat, card, {...replyTo, reply_markup: {inline_keyboard: confirmButtons(id, w)}}));
   }
   return send(env, chat, heard + answer(r.name, r.args || {}, {S, D, core, today: todayStr()}), replyTo);
+}
+
+// The card waiting for his ✅: a pointer per person (botdrafts/open_<uid>) to the last card the bot sent him.
+async function openCard(env, uid, id, res){
+  const mid = res && res.result && res.result.message_id;
+  if (mid) await commit(env, [{col: 'botdrafts', id: 'open_' + uid, data: {draft: id, chat: res.result.chat.id, message: mid, at: new Date().toISOString()}}]).catch(e => console.error(e));
+  return res;
+}
+async function waitingCard(env, uid){
+  const ptr = await getDoc(env, 'botdrafts', 'open_' + uid);
+  if (!ptr || !ptr.data.draft || (Date.now() - Date.parse(ptr.data.at || 0)) / 60000 > CONFIRM_MINUTES) return null;
+  const draft = await getDoc(env, 'botdrafts', ptr.data.draft);
+  if (!draft || !['pending', 'choosing'].includes(draft.data.status) || draft.data.uid !== uid) return null;
+  return {id: ptr.data.draft, chat: ptr.data.chat, message: ptr.data.message, data: draft.data, updateTime: draft.updateTime};
+}
+async function closeCard(env, c, status, note){
+  try { await commit(env, [{col: 'botdrafts', id: c.id, data: {status, doneAt: new Date().toISOString()}, paths: [['status'], ['doneAt']], ifUpdateTime: c.updateTime}]);
+  await tg(env, 'editMessageText', {chat_id: c.chat, message_id: c.message, text: rtlSafe(`${c.data.text || ''}\n\n${note}`).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, reply_markup: {inline_keyboard: []}});
+    return true;
+  } catch (e){ console.error(e); return false; } // tapped meanwhile: leave it as it is
 }
 
 const aliasesOf = cols => ((((cols || {}).config || {}).bot || {}).aliases) || {};

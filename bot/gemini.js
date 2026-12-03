@@ -11,7 +11,8 @@ const COMMON = {
   heard: S_('What the owner said, word for word: Arabic words in Arabic script, but names of people, products and brands in Latin letters with French spelling (Mamadou, Frigo Samsung), and every number as digits with spaces (3 000 000, 2).'),
   lang: S_('Language to answer in: "ar" if he spoke mostly Arabic (even with French words), "fr" if French, "en" if English.', {enum: ['ar', 'fr', 'en']})
 };
-const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...COMMON}, required: [...required, 'heard', 'lang']}});
+const EDITS = {edits_card: {type: 'BOOLEAN', description: 'true when this message changes the card that is waiting for his ✅ (then give ALL the arguments, with the change applied); false or empty for a new, separate record.'}};
+const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...(/^record_(sale|expense|payment|delivery)$/.test(name) ? EDITS : {}), ...COMMON}, required: [...required, 'heard', 'lang']}});
 
 export const TOOLS = [
   fn('report', 'Sales, cost, gross profit, expenses and net profit for a period ("how much did we sell / earn today, this month…").', PERIOD, ['period']),
@@ -75,6 +76,7 @@ export const TOOLS = [
     date: S_('YYYY-MM-DD if not today.'), note: S_('Who collected it, truck…')
   }),
   fn('record_request', 'He wants to record or change something the bot cannot do by voice: a purchase from a supplier, a new product, a price change, stock correction, money transfer… ', {what: S_('What he wanted to record, in a few words.')}),
+  fn('cancel_card', 'He wants to drop the card that is waiting for his ✅ ("لا، الغيها", "شيلها", "annule"). Only when a card is waiting.'),
   fn('unclear', 'The audio is empty or not understandable, or he asked something unrelated to the shop.', {reason: S_('Short reason.')})
 ];
 
@@ -122,8 +124,17 @@ const BUSY = new Set([429, 500, 502, 503, 504]);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // audio: {data: base64, mime} or null; text: typed message or null. Returns {name, args, model}.
-export async function understand(env, S, {audio, text}){
-  const parts = audio ? [{inline_data: {mime_type: audio.mime || 'audio/ogg', data: audio.data}}, {text: 'Voice note from the owner.'}] : [{text: String(text || '').slice(0, 2000)}];
+// When a card is waiting for his ✅, the AI sees it, so "make it 4 million" or "she paid 2" changes that card.
+export function waitingNote(w){
+  if (!w) return '';
+  return `A card is waiting for his ✅ (not saved yet): ${w.fn} ${JSON.stringify(w.args || {})}
+If his message changes or completes that card (price, quantity, an item added or removed, customer, how much was paid, account, discount, date, delivery, note…), call ${w.fn} again with ALL its arguments, the change applied, and edits_card true. If he wants to drop it, call cancel_card. If it is a new, unrelated question or record, handle it normally (edits_card false).
+
+`;
+}
+export async function understand(env, S, {audio, text, waiting}){
+  const note = waitingNote(waiting);
+  const parts = audio ? [{inline_data: {mime_type: audio.mime || 'audio/ogg', data: audio.data}}, {text: note + 'Voice note from the owner.'}] : [{text: note + String(text || '').slice(0, 2000)}];
   const body = JSON.stringify({
     system_instruction: {parts: [{text: systemPrompt(S)}]},
     contents: [{role: 'user', parts}],
