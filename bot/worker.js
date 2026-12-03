@@ -16,13 +16,15 @@ import { keyOf, hasOwnWords } from './match.js';
 import { understand as geminiUnderstand, RECORDS } from './gemini.js';
 import { understandWithClaude } from './claude.js';
 import { answer, words, esc, rtlSafe } from './answers.js';
+import { incomingDoc, attachTargets, attachWrites, recordName, docRequest, dwords, DOC_TOOLS } from './documents.js';
+import { invoicePdf, deliveryPdf } from './docs.js';
 
 const MAX_VOICE_SECONDS = 180;
 const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undone, for this long
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 12';
+const BOT_VERSION = '2026-12-03 · 13';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -47,6 +49,7 @@ const HELP = {
 • «صرّفت 500 دولار بـ 8700» أو «وصل الكونتينر MSKU»
 • «زيد منتج جديد: مكيّف Hisense بـ 4 ملايين ونص، عنّا 3» أو «غيّر سعر Frigo LG لـ 3 ملايين»
 • «عدّيت الحنفيات، في 40» أو «انكسر برّاد Samsung»
+📎 ابعت صورة أو PDF (وصل، facture مورّد…) وبحطّها على الـ facture أو الشراء. «ابعتلي facture كريم» أو «bon de livraison كريم» بيوصلك PDF تبعتو عالواتساب.
 قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
 • « Combien on a vendu aujourd’hui ? » ou « Quel bénéfice ce mois-ci ? »
@@ -64,6 +67,7 @@ Et vous pouvez enregistrer :
 • « J’ai changé 500 dollars à 8 700 » ou « Le conteneur MSKU est arrivé »
 • « Nouveau produit : climatiseur Hisense à 4,5 millions, on en a 3 » ou « Le frigo LG passe à 3 millions »
 • « J’ai compté les robinets, il y en a 40 » ou « Un frigo Samsung est cassé »
+📎 Envoyez une photo ou un PDF (reçu, facture fournisseur…) : je le range avec la facture ou l’achat. « Envoie-moi la facture de Karim » ou « le bon de livraison » : vous recevez le PDF à transférer sur WhatsApp.
 Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };
 const LOCKED = '🔒 هيدا البوت خاص بالمحل. ابعت /start مع رمز الدخول.\n🔒 Bot privé. Envoyez /start suivi du code d’accès.';
@@ -84,6 +88,74 @@ async function downloadVoice(env, fileId){
   return toB64(await r.arrayBuffer());
 }
 
+async function downloadBytes(env, fileId){
+  const f = await tg(env, 'getFile', {file_id: fileId});
+  if (!f.ok || !f.result || !f.result.file_path) throw new Error('getFile failed');
+  const r = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_TOKEN}/${f.result.file_path}`);
+  if (!r.ok) throw new Error('file download failed ' + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}
+// A file into the chat: photos as photos, everything else (PDF) as a document he can forward on WhatsApp.
+async function sendFile(env, chat, bytes, name, type, caption, extra = {}){
+  const photo = /^image\/(jpeg|png|webp)$/.test(type || '');
+  const form = new FormData();
+  form.append('chat_id', String(chat));
+  form.append(photo ? 'photo' : 'document', new Blob([bytes], {type: type || 'application/pdf'}), name);
+  if (caption){ form.append('caption', rtlSafe(caption).slice(0, 1000)); form.append('parse_mode', 'HTML'); }
+  if (extra.reply_parameters) form.append('reply_parameters', JSON.stringify(extra.reply_parameters));
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${photo ? 'sendPhoto' : 'sendDocument'}`, {method: 'POST', body: form});
+  return r.json().catch(() => ({ok: false}));
+}
+// What he asked for: the invoice PDF, the latest delivery note PDF, or the documents kept with a record.
+async function sendRequested(env, chat, req, ctx, lang, extra = {}){
+  const {S, D, core} = ctx, t = dwords(lang);
+  if (req.type === 'invoice' || req.type === 'delivery'){
+    const s = D.sales.find(x => x.id === req.id);
+    if (!s) return send(env, chat, t.noInvoice(''), extra);
+    if (req.type === 'delivery'){
+      const dl = req.did ? s.dlv.find(x => x.id === req.did) : s.dlv[s.dlv.length - 1];
+      if (!dl) return send(env, chat, t.noDelivery(s.series + '-' + s.no), extra);
+      const f = deliveryPdf(S, D, s, dl);
+      return sendFile(env, chat, f.bytes, f.name, 'application/pdf', `${t.sentDelivery(esc(f.name.replace(/^Bon de livraison |\.pdf$/g, '')))} · ${esc(core.custName(s))}`, extra);
+    }
+    const f = invoicePdf(S, D, s), rem = Math.max(0, D.invRemain[s.id] || 0);
+    return sendFile(env, chat, f.bytes, f.name, 'application/pdf', `${t.sentInvoice(esc(f.name.replace(/^Facture |\.pdf$/g, '')))} · ${esc(core.custName(s))} · ${Math.round(s.total).toLocaleString('en-US').replace(/,/g, ' ')} GNF${rem > 0.5 ? ` · reste ${Math.round(rem).toLocaleString('en-US').replace(/,/g, ' ')}` : ''}`, extra);
+  }
+  const rec = (S[req.col] || {})[req.id], live = Object.entries((rec && rec.files) || {}).filter(([, f]) => f && !f.removed).sort((a, b) => String(a[1].at || '').localeCompare(String(b[1].at || '')));
+  const what = recordName(S, D, core, req.col, req.id, lang);
+  if (!live.length) return send(env, chat, t.noFiles(esc(what)), extra);
+  for (const [fid, f] of live.slice(0, 10)){
+    const parts = await Promise.all(Array.from({length: f.parts || 1}, (_, i) => getDoc(env, 'files', `${fid}-${i}`)));
+    if (parts.some(p => !p || !p.data.data)) { await send(env, chat, `⚠️ ${esc(f.name)}`); continue; }
+    const bin = atob(parts.map(p => p.data.data).join('')), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    await sendFile(env, chat, bytes, f.name, f.type, `📎 ${esc(what)}`);
+  }
+}
+
+// A photo or PDF he sent: onto the card waiting for ✅, or onto the sale or purchase he picks.
+async function handleDoc(env, chat, uid, msg, doc, cols, origin){
+  const replyTo = {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}};
+  // he speaks Arabic; a caption that is a French sentence (3 words or more, no Arabic) gets French
+  const cap = String(msg.caption || ''), lang = !/[\u0600-\u06FF]/.test(cap) && cap.trim().split(/\s+/).length >= 3 ? 'fr' : 'ar', t = dwords(lang);
+  if (doc.error) return send(env, chat, t[doc.error], replyTo);
+  const waiting = await waitingCard(env, uid).catch(() => null);
+  if (waiting && waiting.data.status === 'pending' && ['sale', 'purchase'].includes(waiting.data.kind)){
+    const files = [...(waiting.data.files || []), doc].slice(0, 8), w = rwords(waiting.data.lang);
+    const text = String(waiting.data.text || '').replace(/\n📎 [^\n]*$/, '') + '\n' + dwords(waiting.data.lang).cardLine(files.length);
+    await commit(env, [{col: 'botdrafts', id: waiting.id, data: {files, text}, paths: [['files'], ['text']], ifUpdateTime: waiting.updateTime}]);
+    await tg(env, 'editMessageText', {chat_id: waiting.chat, message_id: waiting.message, text: rtlSafe(text).slice(0, 4000), parse_mode: 'HTML', link_preview_options: {is_disabled: true}, reply_markup: {inline_keyboard: confirmButtons(waiting.id, w)}});
+    return send(env, chat, dwords(waiting.data.lang).onCard(files.length), replyTo);
+  }
+  const S = asState(cols), core = makeCore(S), D = core.derive();
+  const options = attachTargets(S, D, core, msg.caption, aliasesOf(cols), lang);
+  if (!options.length) return send(env, chat, t.nothingToAttach, replyTo);
+  await ensureButtons(env, origin);
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), ask = {kind: 'attach', query: '', title: t.attachTo, options};
+  await commit(env, [{col: 'botdrafts', id, data: {chat, uid, fn: 'attach', args: {file: doc, lang}, lang, status: 'choosing', ask, text: t.attachTo, createdAt: new Date().toISOString()}, mustNotExist: true}]);
+  return send(env, chat, t.attachTo, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, ask, lang)}});
+}
+
 export async function handle(update, env, origin = ''){
   if (update.callback_query) return handleButton(update.callback_query, env);
   const msg = update.message;
@@ -101,6 +173,8 @@ export async function handle(update, env, origin = ''){
   }
   if (!isUser(cols, env, uid)) return send(env, chat, LOCKED);
   if (/^\/help\b/i.test(text)) return send(env, chat, HELP.ar + '\n\n' + HELP.fr);
+  const doc = incomingDoc(msg);
+  if (doc) return handleDoc(env, chat, uid, msg, doc, cols, origin);
 
   const media = msg.voice || msg.audio || (msg.document && /^audio\//.test(msg.document.mime_type || '') ? msg.document : null);
   if (!media && !text) return send(env, chat, HELP.ar);
@@ -125,6 +199,19 @@ export async function handle(update, env, origin = ''){
   }
   const heard = audio && r.args && r.args.heard ? `🎙️ <i>${esc(r.args.heard)}</i>\n\n` : '';
   const replyTo = {reply_parameters: {message_id: msg.message_id, allow_sending_without_reply: true}};
+  if (DOC_TOOLS.includes(r.name)){
+    const ctx = {S, D, core, aliases: aliasesOf(cols)}, dr = docRequest(r.name, r.args || {}, ctx);
+    if (dr.text) return send(env, chat, heard + dr.text, replyTo);
+    if (dr.ask){
+      await ensureButtons(env, origin);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      await commit(env, [{col: 'botdrafts', id, data: {chat, uid, fn: r.name, args: r.args || {}, heard, lang: dr.lang, status: 'choosing', ask: dr.ask, text: heard + dr.ask.title, createdAt: new Date().toISOString()}, mustNotExist: true}]);
+      return send(env, chat, heard + dr.ask.title, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, dr.ask, dr.lang)}});
+    }
+    if (heard) await send(env, chat, heard.trim(), replyTo);
+    tg(env, 'sendChatAction', {chat_id: chat, action: 'upload_document'});
+    return sendRequested(env, chat, dr.send, ctx, dr.lang, replyTo);
+  }
   if (r.name === 'cancel_card'){
     const w = rwords((r.args && r.args.lang) || (waiting && waiting.data.lang) || 'ar');
     if (!waiting) return send(env, chat, heard + w.nothingWaiting, replyTo);
@@ -137,7 +224,9 @@ export async function handle(update, env, origin = ''){
     if (!d || (!d.ok && !d.ask)) return send(env, chat, heard + (d ? d.text : answer('unclear', args, {S, D, core, today: todayStr()})), replyTo);
     // Keep the draft until he taps; nothing touches the shop's records before ✅.
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    const base = {chat, uid, fn: r.name, args, heard, lang: d.lang, createdAt: new Date().toISOString()};
+    const keepFiles = replaces && Array.isArray(replaces.data.files) && replaces.data.files.length && ['sale', 'purchase'].includes(d.kind) ? replaces.data.files : null;
+    if (keepFiles && d.text) d.text += '\n' + dwords(d.lang).cardLine(keepFiles.length);
+    const base = {chat, uid, fn: r.name, args, heard, lang: d.lang, createdAt: new Date().toISOString(), ...(keepFiles ? {files: keepFiles} : {})};
     await ensureButtons(env, origin);
     if (d.ask){
       await commit(env, [{col: 'botdrafts', id, data: {...base, status: 'choosing', ask: d.ask, text: heard + d.ask.title}, mustNotExist: true}]);
@@ -213,6 +302,25 @@ export async function handleButton(cb, env){
       if (ageMin(d.createdAt) > CONFIRM_MINUTES){ await edit(`${d.text}\n\n${w.expired}`); return answerCb(w.expired); }
       const opt = (d.ask && d.ask.options || [])[+pick];
       if (!opt) return answerCb();
+      if (d.fn === 'attach'){
+        const [col, rid] = String(opt.set.target || '').split(':'), t = dwords(d.lang), S = asState(cols), core = makeCore(S), D = core.derive();
+        if (!(S[col] || {})[rid]) return answerCb(w.expired);
+        const bytes = await downloadBytes(env, d.args.file.file_id);
+        const aw = attachWrites(col, rid, [{bytes, name: d.args.file.name, type: d.args.file.type}], by), what = recordName(S, D, core, col, rid, d.lang);
+        await commit(env, [...aw.writes, mark({status: 'saved', savedAt: new Date().toISOString(), undo: aw.undo, label: what, text: t.attached(esc(what), 1)})]);
+        await edit(t.attached(esc(what), 1), [[{text: w.undo, callback_data: 'u:' + id}]]);
+        return answerCb();
+      }
+      if (DOC_TOOLS.includes(d.fn)){
+        const S = asState(cols), core = makeCore(S), D = core.derive(), args = applyChoice(d.args, opt.set);
+        const dr = docRequest(d.fn, args, {S, D, core, aliases: aliasesOf(cols)});
+        await commit(env, [mark({status: 'done', doneAt: new Date().toISOString()})]);
+        await edit(`${d.text}\n✓ ${esc(opt.label)}`);
+        answerCb();
+        if (dr.send) await sendRequested(env, chat, dr.send, {S, D, core}, d.lang);
+        else if (dr.text) await send(env, chat, dr.text);
+        return;
+      }
       const args = applyChoice(d.args, opt.set), key = keyOf(d.ask.query), learn = [];
       const group = opt.set.product_id ? 'products' : opt.set.customer_id ? 'customers' : opt.set.supplier_id ? 'suppliers' : '';
       if (key && key.length <= 80 && group && hasOwnWords(asState(cols), d.ask.query, group)){
@@ -245,15 +353,25 @@ export async function handleButton(cb, env){
       let built;
       try { built = buildWrites(d.kind, d.plan, {S, D, core, cols, today: todayStr()}, by); }
       catch (e){ await edit(`${d.text}\n\n⚠️ ${esc(e.message)}`); await commit(env, [mark({status: 'failed', doneAt: new Date().toISOString()})]).catch(() => {}); return answerCb(); }
+      let fileNote = '';
+      if (Array.isArray(d.files) && d.files.length && built.target){
+        try {
+          const got = [];
+          for (const f of d.files) got.push({bytes: await downloadBytes(env, f.file_id), name: f.name, type: f.type});
+          const aw = attachWrites(built.target.col, built.target.id, got, by), rec = built.writes.find(x => x.col === built.target.col && x.id === built.target.id && !x.paths);
+          rec.data.files = aw.writes.at(-1).data.files;
+          built.writes.push(...aw.writes.slice(0, -1));
+        } catch (e){ console.error(e); fileNote = '\n' + dwords(d.lang).saveFailed; }
+      }
       await commit(env, [...built.writes, mark({status: 'saved', savedAt: new Date().toISOString(), label: built.label, undo: built.undo})]);
-      await edit(`${d.text}\n\n${w.saved(built.label)}`, [[{text: w.undo, callback_data: 'u:' + id}]]);
+      await edit(`${d.text}\n\n${w.saved(built.label)}${fileNote}`, [[{text: w.undo, callback_data: 'u:' + id}]]);
       return answerCb(w.saved(built.label).replace(/<[^>]+>/g, ''));
     }
     if (action === 'u'){
       if (d.status !== 'saved') return answerCb(d.status === 'undone' ? w.undone(d.label) : w.already);
       if (ageMin(d.savedAt) > CONFIRM_MINUTES){ await edit(`${d.text}\n\n${w.saved(d.label)}`); return answerCb(w.tooLate); }
       await commit(env, [...undoWrites(d.undo || [], by), mark({status: 'undone', undoneAt: new Date().toISOString()})]);
-      await edit(`${d.text}\n\n${w.undone(d.label)}`);
+      await edit(d.fn === 'attach' ? `${d.text}\n\n${dwords(d.lang).removed}` : `${d.text}\n\n${w.undone(d.label)}`);
       return answerCb();
     }
     return answerCb();

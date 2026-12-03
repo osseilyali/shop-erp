@@ -3,6 +3,7 @@
 import { sum, r3, money, qtyFmt, fmtAcc, todayStr, invNo, invNoS, EXP_CATS } from '../core.js';
 import { esc, dayLabel, words, catFr, accFr } from './answers.js';
 import { findProduct, findCustomer, findSupplier } from './match.js';
+import { removeFileWrites } from './documents.js';
 
 const gnf = n => money(n).replace(/,/g, ' ');
 const qty = n => qtyFmt(n).replace(/,/g, ' ');
@@ -543,7 +544,7 @@ export function buildWrites(kind, plan, ctx, by){
     writes.push({col: 'sales', id, data: {no, series, date: plan.date || today, customerId, walkin: customerId ? '' : (plan.customer.walkin || ''), items, discount: plan.discount || 0,
       paid: Math.min(plan.paid, total), ...pay(plan.accountId), note: plan.note || '', by, at, via: 'telegram', ...(plan.deliverLater ? {deliverLater: true} : {})}});
     undo.push({col: 'sales', id});
-    return {writes, undo, label: invNo(no, series)};
+    return {writes, undo, label: invNo(no, series), target: {col: 'sales', id}};
   }
   if (kind === 'delivery'){
     const s = D.sales.find(x => x.id === plan.saleId);
@@ -577,7 +578,7 @@ export function buildWrites(kind, plan, ctx, by){
       status: plan.status, receivedDate: plan.status === 'received' ? date : '', lines, extras: plan.extras.map(x => ({label: x.label, amount: x.amount, accountId: x.accountId || '', paidDate: ''})),
       payments, note: plan.note || '', by, createdAt: at, editedAt: at, via: 'telegram'}, mustNotExist: true});
     undo.push({col: 'purchases', id, del: true});
-    return {writes, undo, label: ''};
+    return {writes, undo, label: '', target: {col: 'purchases', id}};
   }
   if (kind === 'supplier_payment'){
     for (const pt of plan.parts){
@@ -643,7 +644,8 @@ export function buildWrites(kind, plan, ctx, by){
 // Undo = void, the way the app voids (nothing is deleted).
 export function undoWrites(undo, by){
   const at = new Date().toISOString();
-  return undo.map(u => {
+  return undo.flatMap(u => u.file ? removeFileWrites(u, by) : [u]).map(u => {
+    if (u.data) return u; // already a write (documents)
     const field = u.delivery ? 'deliveries' : u.field, key = u.delivery || u.key;
     if (field) return {col: u.col, id: u.id, data: {[field]: {[key]: {void: true, voidAt: at, voidBy: by}}}, paths: [[field, key, 'void'], [field, key, 'voidAt'], [field, key, 'voidBy']]};
     if (u.del) return {col: u.col, id: u.id, data: {deleted: true, deletedAt: at, deletedBy: by}, paths: [['deleted'], ['deletedAt'], ['deletedBy']]}; // purchases are removed, as in the app
@@ -664,6 +666,6 @@ export function applyChoice(args, set){
   if (set.invoice_no) a.invoice_no = set.invoice_no;
   if (set.supplier_id){ a.supplier_id = set.supplier_id; delete a.supplier_new; }
   if (set.supplier_new) a.supplier_new = true;
-  for (const k of ['purchase_id', 'from_account_id', 'to_account_id']) if (set[k]) a[k] = set[k];
+  for (const k of ['purchase_id', 'from_account_id', 'to_account_id', 'target']) if (set[k]) a[k] = set[k];
   return a;
 }

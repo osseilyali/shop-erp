@@ -163,6 +163,16 @@ export const TOOLS = [
     date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
   }),
   fn('record_request', 'He wants to record or change something the bot cannot do by voice yet: editing or cancelling an old invoice, a customer return, deleting something…', {what: S_('What he wanted to record, in a few words.')}),
+  fn('send_invoice', 'He wants an INVOICE as a PDF / to send to a customer ("ابعتلي facture…", "envoie-moi la facture de…").', {
+    invoice_no: S_('Invoice number if he said one (e.g. "V-000012" or "12").'), customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said, Latin letters.')
+  }),
+  fn('send_delivery_note', 'He wants the DELIVERY NOTE (bon de livraison) of a sale as a PDF.', {
+    invoice_no: S_('Invoice number if he said one.'), customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said, Latin letters.')
+  }),
+  fn('get_documents', 'He wants to SEE the photos / PDFs kept with a sale or a purchase ("فرجيني الوصل تبع…", "montre-moi les documents de…").', {
+    invoice_no: S_('Invoice number if he said one.'), customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('Customer name, Latin letters.'),
+    supplier_id: S_('Id from the SUPPLIERS list, for a purchase.'), supplier_name: S_('Supplier name, Latin letters.'), ref: S_('Purchase reference or container number.')
+  }),
   fn('cancel_card', 'He wants to drop the card that is waiting for his ✅ ("لا، الغيها", "شيلها", "annule"). Only when a card is waiting.'),
   fn('unclear', 'The audio is empty or not understandable, or he asked something unrelated to the shop.', {reason: S_('Short reason.')})
 ];

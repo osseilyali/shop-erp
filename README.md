@@ -51,7 +51,7 @@ The default design is **simple, black only** (thin lines, no colored areas) to s
 
 For goods bought at the market for one client and sold straight away, make a product such as "Plomberie – divers" and tick **Special order**. It keeps no stock. On the sale you type the client's price, what you paid and which account paid; that account goes down on the sale date and the sale's cost is exact, so profit is right for every order. The printed invoice shows only the client's price.
 
-Any sale can carry photos and PDFs (market receipt, client's list): attach them in the cart or later from the invoice. Photos are shrunk to about 1600 px; PDFs can be up to 4 MB. Firebase Storage needs a paid plan, so files are stored in Firestore itself, cut into parts under the 1 MB document limit, and downloaded only when someone opens them.
+Any sale can carry photos and PDFs (market receipt, client's list): attach them in the cart or later from the invoice. A saved purchase can carry them too (supplier invoice, BL, receipts), from the purchase screen. The Telegram bot attaches documents the same way. Photos are shrunk to about 1600 px; PDFs can be up to 4 MB. Firebase Storage needs a paid plan, so files are stored in Firestore itself, cut into parts under the 1 MB document limit, and downloaded only when someone opens them.
 
 ## Deliver later
 
@@ -103,7 +103,7 @@ Every record is one Firestore document with `updatedAt` set by the server; delet
 | `purchases` | purchase or import | date, supplierId, kind, currency, rate, status, lines[], extras[{label, amount, accountId}], payments{amount, accountId, fxAmount, rate, date} |
 | `adjustments` | stock correction | date, productId, qty (+/−), unitCost, reason |
 | `sales` | invoice | no, series, date, customerId, items[{productId, brand, sku, qty, price, cost, special, costAcc}], discount, paid, accountId, method, files{fileId: {name, type, size, parts, at, by, removed}}, deliverLater, deliveries{id: {date, items{lineIndex: qty}, note, by, at, void}}, void |
-| `files/{fileId}-{n}` | part of an attached document (not synced; read when opened) | saleId, i, n, data (base64, ≤700,000 characters) |
+| `files/{fileId}-{n}` | part of an attached document (not synced; read when opened) | saleId or purchaseId, i, n, data (base64, ≤700,000 characters) |
 | `payments` | customer payment | date, customerId, amount, accountId, method, void |
 | `expenses` | expense | date, category, amount, accountId, method, void |
 | `accounts` | place money is kept | name, type (cash, safe, mobile, bank), currency (GNF or USD), opening, openingDate, active |

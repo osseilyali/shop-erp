@@ -34,6 +34,47 @@ export const invNo = (no, series) => `${series || 'A'}-${String(no || 0).padStar
 export const invNoS = s => invNo(s.no, s.series);
 
 /* ----- derived data: stock, balances, accounts, profit ----- */
+/* ----- invoices in French: shared by the app's printed invoice and the bot's PDF ----- */
+// Shop details printed on invoices. Empty settings fall back to the shop's paper invoice book.
+export const SHOP_DEFAULTS = {shopName: 'OSSEILY GROUP', tagline: 'Tout pour le bâtiment · Électroménager · Plomberie', address: 'Madina Boussoura, Route du Niger, en face du Centre Alpha Amadou', phone: '(+224) 624 00 27 38 / 628 20 00 00', email: 'osseilyali@gmail.com', city: 'Conakry', footer: 'Les marchandises vendues ne sont ni reprises, ni échangées'};
+export function shopInfoOf(settings = {}){ const o = {}; for (const k of Object.keys(SHOP_DEFAULTS)){ const v = settings[k]; o[k] = v != null && String(v).trim() !== '' ? String(v) : SHOP_DEFAULTS[k]; } return o; }
+export function enLettres(n){
+  n = Math.round(Math.abs(n));
+  if (n === 0) return 'zéro';
+  const U = ['','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'];
+  const T = ['','dix','vingt','trente','quarante','cinquante','soixante'];
+  const below100 = x => {
+    if (x < 20) return U[x];
+    if (x < 70){ const t = Math.floor(x / 10), u = x % 10; return T[t] + (u === 1 ? ' et un' : u ? '-' + U[u] : ''); }
+    if (x < 80) return 'soixante' + (x === 71 ? ' et onze' : '-' + U[x - 60]);
+    if (x === 80) return 'quatre-vingts';
+    return 'quatre-vingt-' + U[x - 80];
+  };
+  const below1000 = (x, last) => {
+    const c = Math.floor(x / 100), r = x % 100;
+    let s = c === 0 ? '' : c === 1 ? 'cent' : U[c] + ' cent' + (r === 0 && last ? 's' : '');
+    if (r) s += (s ? ' ' : '') + (r === 80 && !last ? 'quatre-vingt' : below100(r));
+    return s;
+  };
+  const parts = [];
+  const mds = Math.floor(n / 1e9), mns = Math.floor(n / 1e6) % 1000, ms = Math.floor(n / 1000) % 1000, rest = n % 1000;
+  if (mds) parts.push((mds === 1 ? 'un' : below1000(mds, true)) + ' milliard' + (mds > 1 ? 's' : ''));
+  if (mns) parts.push((mns === 1 ? 'un' : below1000(mns, true)) + ' million' + (mns > 1 ? 's' : ''));
+  if (ms) parts.push(ms === 1 ? 'mille' : below1000(ms, false) + ' mille');
+  if (rest) parts.push(below1000(rest, true));
+  return parts.join(' ');
+}
+export const frNum = v => new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 0}).format(Math.round(v || 0)).replace(/[  ]/g, ' ');
+export const frQty = v => new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 2}).format(r3(v || 0)).replace(/[  ]/g, ' ');
+export const frDate = d => { if (!d) return ''; const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
+export const METHOD_FR = {'Cash': 'Espèces', 'Bank transfer': 'Virement bancaire', 'Cheque': 'Chèque', 'Other': 'Autre'};
+export function payLabelFrOf(S, r){
+  const a = r.accountId && S.accounts[r.accountId];
+  if (a) return ['cash', 'safe'].includes(a.type) ? 'Espèces' : a.name;
+  return METHOD_FR[r.method] || r.method || 'Espèces';
+}
+export const montantEnLettres = v => { const w = enLettres(v); return w.charAt(0).toUpperCase() + w.slice(1) + ' francs guinéens'; };
+
 export function makeCore(S){
   const custName = s => s.customerId ? ((S.customers[s.customerId] || {}).name || 'Removed customer') : (s.walkin || 'Walk-in customer');
   function purchaseCalc(p){

@@ -3,7 +3,7 @@
 'use strict';
 import * as F from './vendor/firebase.js';
 import { firebaseConfig, ownerEmails } from './config.js';
-import { COLS, EXP_CATS, METHOD_ACC, sum, r3, todayStr, parseNum, num, nf0, nf2, money, qtyFmt, fmtAcc, invNo, invNoS, makeCore } from './core.js';
+import { COLS, EXP_CATS, METHOD_ACC, sum, r3, todayStr, parseNum, num, nf0, nf2, money, qtyFmt, fmtAcc, invNo, invNoS, makeCore, SHOP_DEFAULTS, shopInfoOf, enLettres, frNum, frQty, frDate, METHOD_FR, payLabelFrOf, montantEnLettres } from './core.js';
 const OWNERS = (Array.isArray(ownerEmails) ? ownerEmails : [ownerEmails]).map(e => String(e || '').trim().toLowerCase()).filter(Boolean);
 const ownerLetter = e => 'ABC'[OWNERS.indexOf(e)] || 'A';
 
@@ -17,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-12-03 · 22';
+const APP_VERSION = '2026-12-03 · 23';
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 const DEFAULT_ACCOUNTS = [
   {id:'cash', name:'Cash box', type:'cash', currency:'GNF'},
@@ -129,9 +129,7 @@ const { custName, purchaseCalc } = CORE;
 function derive(){ D = CORE.derive(); }
 derive();
 const periodStats = pred => CORE.periodStats(D, pred);
-// Shop details printed on invoices. Empty settings fall back to the shop's paper invoice book.
-const SHOP_DEFAULTS = {shopName: 'OSSEILY GROUP', tagline: 'Tout pour le bâtiment · Électroménager · Plomberie', address: 'Madina Boussoura, Route du Niger, en face du Centre Alpha Amadou', phone: '(+224) 624 00 27 38 / 628 20 00 00', email: 'osseilyali@gmail.com', city: 'Conakry', footer: 'Les marchandises vendues ne sont ni reprises, ni échangées'};
-function shopInfo(){ const o = {}; for (const k of Object.keys(SHOP_DEFAULTS)){ const v = S.settings[k]; o[k] = v != null && String(v).trim() !== '' ? String(v) : SHOP_DEFAULTS[k]; } return o; }
+const shopInfo = () => shopInfoOf(S.settings);
 const shopName = () => (shopInfo().shopName || '').trim() || 'Your shop';
 const initials = () => { const w = shopName().split(/\s+/).filter(Boolean); return ((w[0] || 'S')[0] + ((w[1] || '')[0] || '')).toUpperCase(); };
 const mySeries = () => ((S.members[S.email] || {}).code || (OWNERS.includes(S.email) ? ownerLetter(S.email) : 'A')).toUpperCase();
@@ -285,23 +283,24 @@ async function prepFile(file){
   throw new Error(`“${file.name}” isn’t a photo or a PDF.`);
 }
 // Save prepared files under a sale. Works offline: the parts upload when the internet is back.
-async function attachFiles(saleId, files){
+// col is 'sales' or 'purchases'; the parts remember which record they belong to.
+async function attachFiles(col, recId, files){
   if (!S.fs || !files.length) return false;
   const add = {};
   try {
     for (const f of files){
       const fid = uid(), b64 = await blobToB64(f.blob), n = Math.max(1, Math.ceil(b64.length / FILE_PART)), at = nowIso();
       const b = F.writeBatch(S.fs);
-      for (let i = 0; i < n; i++) b.set(F.doc(S.fs, 'files', `${fid}-${i}`), {saleId, i, n, data: b64.slice(i * FILE_PART, (i + 1) * FILE_PART), by: S.email, at, updatedAt: F.serverTimestamp()});
+      for (let i = 0; i < n; i++) b.set(F.doc(S.fs, 'files', `${fid}-${i}`), {[col === 'purchases' ? 'purchaseId' : 'saleId']: recId, i, n, data: b64.slice(i * FILE_PART, (i + 1) * FILE_PART), by: S.email, at, updatedAt: F.serverTimestamp()});
       b.commit().catch(e => toast(`“${f.name}”: ${errText(e)}`));
       FILE_CACHE.set(fid, f.blob);
       add[fid] = {name: f.name, type: f.type, size: f.size, parts: n, at, by: S.email};
     }
   } catch (e){ console.error(e); toast('Couldn’t read one of the files. Try again.'); return false; }
   const k = Object.keys(add).length;
-  const ok = await write([{col:'sales', id: saleId, data: {files: add}}]);
+  const ok = await write([{col, id: recId, data: {files: add}}]);
   // A read from the device's copy queues behind the writes, so once it answers the files are safely stored on this device.
-  try { await F.getDocFromCache(F.doc(S.fs, 'sales', saleId)); } catch {}
+  try { await F.getDocFromCache(F.doc(S.fs, col, recId)); } catch {}
   if (ok) toast(`${k === 1 ? 'Document saved' : `${k} documents saved`}${S.online ? '' : '. It uploads when the internet is back'}.`);
   return ok;
 }
@@ -312,12 +311,12 @@ async function fetchFile(fid, meta){
   const blob = b64ToBlob(snaps.map(d => d.data().data).join(''), meta.type || 'application/octet-stream');
   FILE_CACHE.set(fid, blob); return blob;
 }
-function removeFile(saleId, fid, meta){
+function removeFile(col, recId, fid, meta){
   const b = F.writeBatch(S.fs);
   for (let i = 0; i < (meta.parts || 1); i++) b.set(F.doc(S.fs, 'files', `${fid}-${i}`), {data: '', removed: true, updatedAt: F.serverTimestamp()}, {merge: true});
   b.commit().catch(() => {});
   FILE_CACHE.delete(fid);
-  return write([{col:'sales', id: saleId, data: {files: {[fid]: {removed: true, removedAt: nowIso(), removedBy: S.email}}}}], 'Document removed');
+  return write([{col, id: recId, data: {files: {[fid]: {removed: true, removedAt: nowIso(), removedBy: S.email}}}}], 'Document removed');
 }
 const canRemoveFile = f => S.isOwner || f.by === S.email;
 function fileChips(files, act){
@@ -325,9 +324,9 @@ function fileChips(files, act){
 }
 // Picker shown in the cart (files wait in memory until the sale is recorded) and on an invoice.
 const fileInput = (id, target) => `<label class="btn sm" for="${id}">${ic('clip')}Attach photo or PDF</label><input id="${id}" type="file" accept="image/*,application/pdf" multiple hidden data-file="${target}">`;
-function fileViewer(saleId, fid){
+function fileViewer(col, recId, fid){
   const st = {url: '', err: '', confirm: false};
-  const meta = () => (((S.sales[saleId] || {}).files) || {})[fid];
+  const meta = () => ((((S[col] || {})[recId] || {}).files) || {})[fid];
   const m = openModal({
     state: st, mid: true, live: true,
     title: () => (meta() || {}).name || 'Document',
@@ -337,11 +336,11 @@ function fileViewer(saleId, fid){
       return `${f.type.startsWith('image/') ? `<img class="doc-img" src="${st.url}" alt="${esc(f.name)}">` : `<div class="empty"><strong>PDF document</strong><span>${esc(f.name)} · ${fileSize(f.size || 0)}</span></div>`}
         <p class="sub">Added ${f.at ? fdate(f.at.slice(0, 10)) : ''}${f.by ? ` by ${esc(staffName(f.by))}` : ''}</p>`; },
     foot: () => { const f = meta(); if (!f || f.removed) return '<span class="spacer"></span><button type="button" class="btn primary" data-close>Close</button>';
-      if (st.confirm) return confirmBar('Remove this document from the sale?', 'delYes', 'Remove');
+      if (st.confirm) return confirmBar(`Remove this document from the ${col === 'purchases' ? 'purchase' : 'sale'}?`, 'delYes', 'Remove');
       return `${canRemoveFile(f) ? '<button type="button" class="btn ghost danger" data-act="delAsk">Remove</button>' : ''}<span class="spacer"></span>${st.url ? `<a class="btn" href="${st.url}" download="${esc(f.name)}">${ic('download')}Download</a><a class="btn primary" href="${st.url}" target="_blank" rel="noopener">Open</a>` : '<button type="button" class="btn primary" data-close>Close</button>'}`; },
     acts: {
       delAsk: () => { st.confirm = true; m.render(); }, confirmNo: () => { st.confirm = false; m.render(); },
-      delYes: async () => { const f = meta(); if (f && await removeFile(saleId, fid, f)) m.close(); }
+      delYes: async () => { const f = meta(); if (f && await removeFile(col, recId, fid, f)) m.close(); }
     },
     onClose: () => { if (st.url) setTimeout(() => URL.revokeObjectURL(st.url), 60000); }
   });
@@ -358,7 +357,8 @@ async function onFilePick(el, m){
     for (const f of picked){ try { ready.push(await prepFile(f)); } catch (e){ toast(e.message); } }
     if (!ready.length) return;
     if (t === 'cart') UI.cartFiles.push(...ready);
-    else if (t.startsWith('sale:')) await attachFiles(t.slice(5), ready);
+    else if (t.startsWith('sale:')) await attachFiles('sales', t.slice(5), ready);
+    else if (t.startsWith('purchase:')) await attachFiles('purchases', t.slice(9), ready);
   } finally { UI.attaching = Math.max(0, UI.attaching - picked.length); schedule(); }
 }
 const savingFiles = () => UI.attaching ? `<span class="sub saving">Saving ${UI.attaching === 1 ? 'document' : UI.attaching + ' documents'}…</span>` : '';
@@ -1775,7 +1775,8 @@ function purchaseEditor(id, kind = 'market', supplierId = ''){
             <div class="inline"><button type="button" class="btn primary" data-act="addPay">Record payment</button><button type="button" class="btn ghost sm" data-act="paidFull">Fill in what’s left</button></div>` : ''}`}
           </div>
         </div>
-        <div class="field"><label for="pe-note">Note</label><input id="pe-note" class="inp" value="${esc(st.note)}" data-bind="note" placeholder="Shipping line, transit agent, arrival date…"></div>`;
+        <div class="field"><label for="pe-note">Note</label><input id="pe-note" class="inp" value="${esc(st.note)}" data-bind="note" placeholder="Shipping line, transit agent, arrival date…"></div>
+        ${id ? (() => { const files = liveFiles(S.purchases[pid]); return `<div class="docbar"><span class="lbl">${ic('clip')}Documents</span>${files.length ? `<div class="docs">${fileChips(files, 'openFile')}</div>` : (UI.attaching ? '' : '<span class="sub">Supplier invoice, BL, receipts…</span>')}${savingFiles()}<span class="spacer"></span>${fileInput('pe-file', 'purchase:' + pid)}</div>`; })() : ''}`;
     },
     foot: () => st.confirm ? confirmBar('Delete this purchase? Its goods come off stock and the supplier balance.', 'del', 'Delete purchase') :
       `${id ? '<button type="button" class="btn ghost danger" data-act="askDel">Delete</button>' : ''}<span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-act="save">${id ? 'Save purchase' : 'Record purchase'}</button>`,
@@ -1810,6 +1811,7 @@ function purchaseEditor(id, kind = 'market', supplierId = ''){
         const left = Math.max(0, calc().balance);
         st.pay = {...blankPay(), accountId: st.pay.accountId, amount: left > 0.5 && !isUSD(st.pay.accountId) ? String(Math.round(left)) : ''}; m.render();
       },
+      openFile: el => fileViewer('purchases', pid, el.dataset.fid),
       askDel: () => { st.confirm = true; m.render(); }, confirmNo: () => { st.confirm = false; m.render(); },
       del: async () => { if (await write([{col:'purchases', id:pid, data:{deleted:true}}], 'Purchase deleted')) m.close(); },
       save: async () => {
@@ -1837,6 +1839,8 @@ function purchaseEditor(id, kind = 'market', supplierId = ''){
           lines: lines.map(l => ({productId: l.productId, qty: num(l.qty), price: num(l.price)})),
           extras: st.extras.filter(x => x.label.trim() || num(x.amount)).map(x => ({label: x.label.trim() || 'Other cost', amount: num(x.amount), accountId: x.accountId || '', paidDate: x.accountId ? (x.paidDate || '') : ''})),
           payments, note: st.note.trim(), by: (src && src.by) || S.email, createdAt: (src && src.createdAt) || nowIso(), editedAt: nowIso()};
+        // the purchase is saved whole: keep its documents and the fields other tools added
+        const keep = S.purchases[pid] || src; if (keep && keep.files) doc.files = keep.files; if (keep && keep.via) doc.via = keep.via;
         const paidMsg = id ? '' : st.payMode === 'credit' ? ', not paid yet' : purchaseCalc(doc).balance > 0.5 ? ', part paid' : ', paid in full';
         if (await write([{col:'purchases', id:pid, data:doc, merge:false}], id ? 'Purchase saved' : (st.status === 'received' ? 'Purchase recorded and added to stock' : 'Import recorded as in transit') + paidMsg)) m.close();
       }
@@ -1846,42 +1850,7 @@ function purchaseEditor(id, kind = 'market', supplierId = ''){
 
 /* ----- invoice ----- */
 // Amount in French words, traditional spelling (as written on Guinean invoices).
-function enLettres(n){
-  n = Math.round(Math.abs(n));
-  if (n === 0) return 'zéro';
-  const U = ['','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'];
-  const T = ['','dix','vingt','trente','quarante','cinquante','soixante'];
-  const below100 = x => {
-    if (x < 20) return U[x];
-    if (x < 70){ const t = Math.floor(x / 10), u = x % 10; return T[t] + (u === 1 ? ' et un' : u ? '-' + U[u] : ''); }
-    if (x < 80) return 'soixante' + (x === 71 ? ' et onze' : '-' + U[x - 60]);
-    if (x === 80) return 'quatre-vingts';
-    return 'quatre-vingt-' + U[x - 80];
-  };
-  const below1000 = (x, last) => {
-    const c = Math.floor(x / 100), r = x % 100;
-    let s = c === 0 ? '' : c === 1 ? 'cent' : U[c] + ' cent' + (r === 0 && last ? 's' : '');
-    if (r) s += (s ? ' ' : '') + (r === 80 && !last ? 'quatre-vingt' : below100(r));
-    return s;
-  };
-  const parts = [];
-  const mds = Math.floor(n / 1e9), mns = Math.floor(n / 1e6) % 1000, ms = Math.floor(n / 1000) % 1000, rest = n % 1000;
-  if (mds) parts.push((mds === 1 ? 'un' : below1000(mds, true)) + ' milliard' + (mds > 1 ? 's' : ''));
-  if (mns) parts.push((mns === 1 ? 'un' : below1000(mns, true)) + ' million' + (mns > 1 ? 's' : ''));
-  if (ms) parts.push(ms === 1 ? 'mille' : below1000(ms, false) + ' mille');
-  if (rest) parts.push(below1000(rest, true));
-  return parts.join(' ');
-}
-const frNum = v => new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 0}).format(Math.round(v || 0)).replace(/[  ]/g, ' ');
-const frQty = v => new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 2}).format(r3(v || 0)).replace(/[  ]/g, ' ');
-const frDate = d => { if (!d) return ''; const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
-const METHOD_FR = {'Cash': 'Espèces', 'Bank transfer': 'Virement bancaire', 'Cheque': 'Chèque', 'Other': 'Autre'};
-function payLabelFr(r){
-  const a = r.accountId && S.accounts[r.accountId];
-  if (a) return ['cash', 'safe'].includes(a.type) ? 'Espèces' : a.name;
-  return METHOD_FR[r.method] || r.method || 'Espèces';
-}
-const montantEnLettres = v => { const w = enLettres(v); return w.charAt(0).toUpperCase() + w.slice(1) + ' francs guinéens'; };
+const payLabelFr = r => payLabelFrOf(S, r);
 // The invoice, laid out like the shop's paper invoice book. Same markup on screen and on the printed A4 page.
 function invoiceSheet(s){
   const sh = shopInfo(), k = s.customerId ? S.customers[s.customerId] : null;
@@ -2095,7 +2064,7 @@ function invoiceModal(saleId){
         const fallback = () => { st.showText = true; m.render(); const t = document.getElementById('inv-text'); if (t){ t.focus(); t.select(); } };
         try { navigator.clipboard.writeText(txt).then(() => toast('Invoice copied. Paste it into WhatsApp or SMS.'), fallback); } catch { fallback(); } },
       print: () => { const s = find(); if (s) printInvoice(s); },
-      openFile: el => fileViewer(saleId, el.dataset.fid),
+      openFile: el => fileViewer('sales', saleId, el.dataset.fid),
       deliverOpen: () => deliverModal(saleId),
       deliverPrint: el => { const s = find(); const d = s && s.dlv.find(x => x.id === el.dataset.did); if (d) printDelivery(s, d); },
       deliverUndo: async el => { const s = find(); if (!s) return; if (await write([{col:'sales', id: s.id, data: {deliveries: {[el.dataset.did]: {void: true, voidAt: nowIso(), voidBy: S.email}}}}], 'Delivery cancelled. The goods are back in stock, kept for the customer.')) m.render(); },
@@ -2291,7 +2260,7 @@ const ACT = {
     UI.busy = true;
     const ok = await write([{col:'sales', id, data: sale, merge:false}], 'Sale recorded');
     UI.busy = false;
-    if (ok){ const files = UI.cartFiles; UI.cartFiles = []; UI.cart = Object.assign(freshCart(), {method: c.method, accountId: c.accountId}); saveDraft(); renderView(); invoiceModal(id); if (files.length){ UI.attaching += files.length; schedule(); attachFiles(id, files).finally(() => { UI.attaching = Math.max(0, UI.attaching - files.length); schedule(); }); } }
+    if (ok){ const files = UI.cartFiles; UI.cartFiles = []; UI.cart = Object.assign(freshCart(), {method: c.method, accountId: c.accountId}); saveDraft(); renderView(); invoiceModal(id); if (files.length){ UI.attaching += files.length; schedule(); attachFiles('sales', id, files).finally(() => { UI.attaching = Math.max(0, UI.attaching - files.length); schedule(); }); } }
     else renderView();
   },
   addExpense: async () => {
