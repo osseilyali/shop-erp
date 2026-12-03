@@ -22,7 +22,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-03 · 11';
+const BOT_VERSION = '2026-12-03 · 12';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -45,6 +45,8 @@ const HELP = {
 • «اشتريت 10 حنفيات من Sharp market بـ 55 ألف، دفعت نصّن»
 • «دفعت لـ Sharp market 2 مليون» أو «حطّيت 10 مليون من الصندوق بالبنك»
 • «صرّفت 500 دولار بـ 8700» أو «وصل الكونتينر MSKU»
+• «زيد منتج جديد: مكيّف Hisense بـ 4 ملايين ونص، عنّا 3» أو «غيّر سعر Frigo LG لـ 3 ملايين»
+• «عدّيت الحنفيات، في 40» أو «انكسر برّاد Samsung»
 قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
 • « Combien on a vendu aujourd’hui ? » ou « Quel bénéfice ce mois-ci ? »
@@ -60,6 +62,8 @@ Et vous pouvez enregistrer :
 • « J’ai acheté 10 robinets chez Sharp market à 55 000, payé la moitié »
 • « J’ai payé 2 millions à Sharp market » ou « 10 millions de la caisse à la banque »
 • « J’ai changé 500 dollars à 8 700 » ou « Le conteneur MSKU est arrivé »
+• « Nouveau produit : climatiseur Hisense à 4,5 millions, on en a 3 » ou « Le frigo LG passe à 3 millions »
+• « J’ai compté les robinets, il y en a 40 » ou « Un frigo Samsung est cassé »
 Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };
 const LOCKED = '🔒 هيدا البوت خاص بالمحل. ابعت /start مع رمز الدخول.\n🔒 Bot privé. Envoyez /start suivi du code d’accès.';
@@ -239,7 +243,7 @@ export async function handleButton(cb, env){
       cols = await loadRecords(env, {force: true});
       const S = asState(cols), core = makeCore(S), D = core.derive();
       let built;
-      try { built = buildWrites(d.kind, d.plan, {S, D, cols, today: todayStr()}, by); }
+      try { built = buildWrites(d.kind, d.plan, {S, D, core, cols, today: todayStr()}, by); }
       catch (e){ await edit(`${d.text}\n\n⚠️ ${esc(e.message)}`); await commit(env, [mark({status: 'failed', doneAt: new Date().toISOString()})]).catch(() => {}); return answerCb(); }
       await commit(env, [...built.writes, mark({status: 'saved', savedAt: new Date().toISOString(), label: built.label, undo: built.undo})]);
       await edit(`${d.text}\n\n${w.saved(built.label)}`, [[{text: w.undo, callback_data: 'u:' + id}]]);
@@ -287,7 +291,7 @@ async function setup(url, env){
   if (info && info.ok){ const i = info.result || {}; checks.telegram_delivery = {waiting_messages: i.pending_update_count || 0, last_error: i.last_error_message ? `${new Date(i.last_error_date * 1000).toISOString()}: ${i.last_error_message}` : 'none'}; }
   try {
     const c = await loadRecords(env, {force: true}), bot = (c.config || {}).bot || {};
-    checks.firestore = `ok: ${Object.keys(c.products || {}).length} products, ${Object.keys(c.sales || {}).length} sales, ${Object.keys(bot.users || {}).length} people with access`;
+    checks.firestore = `ok: ${Object.values(c.products || {}).filter(x => x && !x.deleted).length} products, ${Object.values(c.sales || {}).filter(x => x && !x.deleted).length} sales, ${Object.keys(bot.users || {}).length} people with access`;
     if (bot.lastError) checks.last_bot_error = `${bot.lastError.at}: ${bot.lastError.message}`;
   } catch (e){ checks.firestore = 'error: ' + e.message; }
   try { const r = await understandAny(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.understanding = `ok: ${r.model} understood "${r.name}"`; }

@@ -46,7 +46,7 @@ const W = {
     low: 'بضاعة قرّبت تخلص', noLow: 'ما في بضاعة ناقصة. ✅', left: 'باقي',
     recent: 'آخر المبيعات', paid: 'مدفوعة', partly: 'مدفوع قسم', unpaidOne: 'مش مدفوعة', voided: 'ملغاة',
     best: 'الأكثر مبيعاً', expList: 'المصاريف', noExp: 'ما في مصاريف',
-    recordLater: 'بالصوت فيي سجّل بيع، مصروف، دفعة من زبون، تسليم، شراء بضاعة، دفعة لمورّد، تحويل بين الحسابات، وصول بضاعة وسعر الدولار. هيدا (منتج جديد، تغيير سعر، تصحيح مخزن، تعديل facture قديمة…) سجّلو من التطبيق هلّق. 🙏',
+    recordLater: 'بالصوت فيي سجّل بيع، مصروف، دفعة من زبون، تسليم، شراء بضاعة، دفعة لمورّد، تحويل بين الحسابات، وصول بضاعة، سعر الدولار، منتج جديد، تغيير سعر وتصحيح مخزن. هيدا (تعديل أو إلغاء facture قديمة، مرتجع…) سجّلو من التطبيق هلّق. 🙏',
     unclear: 'ما فهمت عليك منيح. جرّب تسأل مثلاً: «قدّيش بعنا اليوم؟» أو «قدّيش باقي برادات LG؟» أو «قدّيش عليه محمد؟»',
     heard: 'سمعت'
   },
@@ -64,7 +64,7 @@ const W = {
     low: 'Stock bas', noLow: 'Aucun produit en stock bas. ✅', left: 'reste',
     recent: 'Dernières ventes', paid: 'payée', partly: 'payée en partie', unpaidOne: 'impayée', voided: 'annulée',
     best: 'Meilleures ventes', expList: 'Dépenses', noExp: 'Aucune dépense',
-    recordLater: 'Par la voix je peux enregistrer une vente, une dépense, un paiement client, une livraison, un achat, un paiement fournisseur, un transfert entre comptes, une arrivée de marchandise et le taux du dollar. Pour le reste (nouveau produit, prix, correction de stock, ancienne facture…), utilisez l’application pour l’instant. 🙏',
+    recordLater: 'Par la voix je peux enregistrer une vente, une dépense, un paiement client, une livraison, un achat, un paiement fournisseur, un transfert entre comptes, une arrivée de marchandise, le taux du dollar, un nouveau produit, un prix et une correction de stock. Pour le reste (ancienne facture, retour…), utilisez l’application pour l’instant. 🙏',
     unclear: 'Je n’ai pas bien compris. Essayez par exemple : « Combien on a vendu aujourd’hui ? », « Combien il reste de frigos LG ? » ou « Combien doit Mamadou ? »',
     heard: 'Entendu'
   }
@@ -83,7 +83,7 @@ W.en = {...W.fr,
   low: 'Low stock', noLow: 'Nothing is low. ✅', left: 'left',
   recent: 'Latest sales', paid: 'paid', partly: 'partly paid', unpaidOne: 'unpaid', voided: 'void',
   best: 'Best sellers', expList: 'Expenses', noExp: 'No expenses',
-  recordLater: 'By voice I can record a sale, an expense, a customer payment, a delivery, a purchase, a supplier payment, a transfer between accounts, goods arriving and the dollar rate. For anything else (new product, price, stock correction, old invoice…), please use the app for now. 🙏',
+  recordLater: 'By voice I can record a sale, an expense, a customer payment, a delivery, a purchase, a supplier payment, a transfer between accounts, goods arriving, the dollar rate, a new product, a price change and a stock correction. For anything else (old invoice, return…), please use the app for now. 🙏',
   unclear: 'I didn’t quite get that. Try: “How much did we sell today?”, “How many LG fridges are left?” or “How much does Mamadou owe?”',
   heard: 'Heard'
 };

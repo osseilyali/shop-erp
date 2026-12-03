@@ -12,7 +12,9 @@ const COMMON = {
   lang: S_('Language to answer in: "ar" if he spoke mostly Arabic (even with French words), "fr" if French, "en" if English.', {enum: ['ar', 'fr', 'en']})
 };
 // Everything the bot can record (each one shows a card and waits for ✅).
-export const RECORDS = ['record_sale', 'record_expense', 'record_payment', 'record_delivery', 'record_purchase', 'record_supplier_payment', 'record_transfer', 'receive_purchase', 'record_rate'];
+export const RECORDS = ['record_sale', 'record_expense', 'record_payment', 'record_delivery', 'record_purchase', 'record_supplier_payment', 'record_transfer', 'receive_purchase', 'record_rate', 'record_product', 'change_product', 'record_stock'];
+export const UNITS = ['piece', 'box', 'carton', 'set', 'pair', 'meter', 'roll', 'bar', 'kg', 'liter', 'lot'];
+export const ADJ_REASONS = ['Opening stock', 'Stock count correction', 'Damaged or lost', 'Own use', 'Other increase', 'Other decrease'];
 const EDITS = {edits_card: {type: 'BOOLEAN', description: 'true when this message changes the card that is waiting for his ✅ (then give ALL the arguments, with the change applied); false or empty for a new, separate record.'}};
 const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...(RECORDS.includes(name) ? EDITS : {}), ...COMMON}, required: [...required, 'heard', 'lang']}});
 
@@ -86,7 +88,12 @@ export const TOOLS = [
       product_query: S_('The product words in Latin letters, French spelling (never Arabic script).'),
       qty: {type: 'NUMBER', description: 'How many.'},
       unit_price: {type: 'NUMBER', description: 'Price of ONE unit, in the purchase currency, if he said it.'},
-      line_total: {type: 'NUMBER', description: 'Price for the whole quantity, in the purchase currency, if he said a total instead.'}
+      line_total: {type: 'NUMBER', description: 'Price for the whole quantity, in the purchase currency, if he said a total instead.'},
+      new_name: S_('Only if this product is NOT in the PRODUCTS list: its name in French, without brand or model (e.g. "Frigo", "Robinet mélangeur").'),
+      new_brand: S_('Only for a product not in the list: the brand (e.g. "Hisense"), if he said one.'),
+      new_model: S_('Only for a product not in the list: the model or code (e.g. "RT-38"), if he said one.'),
+      new_category: S_('Only for a product not in the list: a category from CATEGORIES, or a new short one.'),
+      sale_price: {type: 'NUMBER', description: 'Only for a product not in the list: the price he will sell ONE at, in GNF, if he said it.'}
     }, required: ['qty']}},
     currency: S_('Currency of the supplier prices: GNF unless he says dollars ("دولار", "$"), euros, yuan or dirhams.', {enum: ['GNF', 'USD', 'EUR', 'CNY', 'AED']}),
     rate: {type: 'NUMBER', description: 'Exchange rate he said: GNF for 1 unit of the currency (e.g. 8650). Empty if he did not say.'},
@@ -128,7 +135,34 @@ export const TOOLS = [
   fn('record_rate', 'He gives today\'s DOLLAR RATE to use ("الدولار اليوم بـ 8700", "le dollar est à 8700").', {
     rate: {type: 'NUMBER', description: 'GNF for 1 USD.'}, date: S_('YYYY-MM-DD if not today.')
   }, ['rate']),
-  fn('record_request', 'He wants to record or change something the bot cannot do by voice yet: a new product, a price change, a stock correction, editing or cancelling an old invoice, a return…', {what: S_('What he wanted to record, in a few words.')}),
+  fn('record_product', 'He wants to ADD A NEW PRODUCT to the list ("زيد منتج جديد…", "nouveau produit…"), without buying it now. If he bought it, use record_purchase instead.', {
+    name: S_('Product name in French, without brand or model (e.g. "Frigo", "Tuyau PVC 32 mm").'),
+    brand: S_('Brand, if he said one.'), model: S_('Model or code, if he said one.'),
+    category: S_('A category from CATEGORIES, or a new short one.'),
+    unit: S_('How it is sold.', {enum: UNITS}),
+    price: {type: 'NUMBER', description: 'Sale price of one, in GNF.'}, cost: {type: 'NUMBER', description: 'Cost price of one, in GNF, if he said it.'},
+    min: {type: 'NUMBER', description: 'Reorder when stock reaches this, if he said it.'},
+    qty_in_stock: {type: 'NUMBER', description: 'How many are in the shop now, if he said it.'},
+    special: {type: 'BOOLEAN', description: 'True for a special-order item bought at the market for a client, with no stock kept (like "Plomberie – divers").'},
+    note: S_('Size, color, warranty…')
+  }, ['name']),
+  fn('change_product', 'He wants to CHANGE a product that exists: its sale price ("غيّر سعر…", "le prix du… passe à…"), cost price, reorder level, name, brand, model or unit.', {
+    product_id: S_('Id from the PRODUCTS list.'), candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'Ids if several products could be meant.'},
+    product_query: S_('The product words in Latin letters, French spelling.'),
+    price: {type: 'NUMBER', description: 'New sale price in GNF.'}, cost: {type: 'NUMBER', description: 'New cost price in GNF.'}, min: {type: 'NUMBER', description: 'New reorder level.'},
+    name: S_('New name, only if he renames it.'), brand: S_('New brand, only if he changes it.'), model: S_('New model or code, only if he changes it.'),
+    unit: S_('New unit, only if he changes it.', {enum: UNITS})
+  }),
+  fn('record_stock', 'A STOCK CORRECTION: he counted a product ("عدّيت…", "j\'ai compté…"), or some broke / got lost, was taken for the shop or home, or he found extra.', {
+    product_id: S_('Id from the PRODUCTS list.'), candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'Ids if several products could be meant.'},
+    product_query: S_('The product words in Latin letters, French spelling.'),
+    reason: S_('"Stock count correction" when he says how many he counted; "Damaged or lost", "Own use" or "Other decrease" to take some out; "Other increase" or "Opening stock" to add some.', {enum: ADJ_REASONS}),
+    counted: {type: 'NUMBER', description: 'For a count: how many he counted on the shelf.'},
+    qty: {type: 'NUMBER', description: 'For other reasons: how many to take out or add (a positive number).'},
+    unit_cost: {type: 'NUMBER', description: 'For an increase: cost of one in GNF, if he said it.'},
+    date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
+  }),
+  fn('record_request', 'He wants to record or change something the bot cannot do by voice yet: editing or cancelling an old invoice, a customer return, deleting something…', {what: S_('What he wanted to record, in a few words.')}),
   fn('cancel_card', 'He wants to drop the card that is waiting for his ✅ ("لا، الغيها", "شيلها", "annule"). Only when a card is waiting.'),
   fn('unclear', 'The audio is empty or not understandable, or he asked something unrelated to the shop.', {reason: S_('Short reason.')})
 ];
@@ -149,11 +183,13 @@ Today is ${days[new Date(today + 'T12:00:00Z').getUTCDay()]} ${today}. Money is 
 Lebanese/French hints: "قدّيش/addesh/combien" = how much; "بعنا/bi3na" = we sold; "ربحنا" = we earned (profit); "مبارح" = yesterday; "هالشهر" = this month; "باقي/reste" = left in stock; "عليه/دين/crédit" = owes; "برّاد/فريجيدير/frigo/réfrigérateur" = fridge; "غسّالة/machine à laver" = washing machine; "مكيّف/clim/climatiseur" = air conditioner; "حنفيّة/robinet" = tap; "تلفزيون/télé" = TV.
 Writing rule: names of people, products, brands and accounts are always in Latin letters with French spelling, and numbers are always digits, even when he speaks Arabic.
 Match products, customers, suppliers and accounts against the lists below by meaning and sound (spellings differ between Arabic and French; brands like سامسونغ = Samsung, ال جي = LG) and pass their ids.
-To RECORD something, use record_sale, record_expense, record_payment, record_delivery, record_purchase (goods bought), record_supplier_payment, record_transfer (money between accounts, changing dollars), receive_purchase (goods in transit arrived) or record_rate; anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
+To RECORD something, use record_sale, record_expense, record_payment, record_delivery, record_purchase (goods bought), record_supplier_payment, record_transfer (money between accounts, changing dollars), receive_purchase (goods in transit arrived), record_rate, record_product (new product), change_product (price or details) or record_stock (stock count or correction); anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
 Selling ("بعت") is record_sale; buying ("اشتريت/جبت") is record_purchase. Paying a supplier is record_supplier_payment; a customer paying us is record_payment.
 Numbers: "مليون / million" = 1 000 000, "ألف / mille" = 1 000, "مليون ونص" = 1 500 000, "تلات ملايين" = 3 000 000. Amounts are in GNF unless he says dollars ("دولار", "$", "dollars"): sales and expenses are always GNF; purchases, supplier payments and transfers can be in dollars.
 Payments: if he does not say how much the customer paid, the sale is paid in full; "دين / à crédit / ما دفع" means paid_amount 0. Money goes to or comes from the Cash box unless he names another account.
 EXPENSE CATEGORIES: ${EXP_CATS.join(', ')}.
+CATEGORIES (of products): ${[...new Set(['Appliances', 'Plumbing', ...Object.values(S.products).map(p => p.category).filter(Boolean)])].join(', ')}.
+A product he buys that is not in the PRODUCTS list: leave product_id empty and fill new_name (and new_brand, new_model, sale_price if said).
 
 PRODUCTS (id | name | brand | model | category):
 ${prods.join('\n') || '(none yet)'}

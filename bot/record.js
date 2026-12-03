@@ -34,9 +34,15 @@ const R = {
     weOweNow: 'علينا هلّق', oweNothing: q => `ما علينا شي لـ ${esc(q)}.`, tooMuchSup: (q, m) => `علينا لـ ${esc(q)} ${m} GNF بس.`, appliedTo: 'على', oldDebt: 'دين قديم',
     whichFrom: 'من أيّا حساب طلعت المصاري؟', whichTo: 'لأيّا حساب فاتت المصاري؟', sameAcc: 'لازم يكونوا حسابين مختلفين.', receives: 'بيوصل', fee: 'عمولة', balAfter: 'بيصير فيه', negWarn: a => `⚠️ ${esc(a)} بيصير بالناقص`,
     nothingTransit: 'ما في بضاعة بالطريق.', chooseTransit: 'أيّا شحنة وصلت؟', rateWas: 'كان',
+    newProduct: 'منتج جديد', changeProduct: 'تعديل منتج', stockFix: 'تصحيح المخزن', newProdBtn: q => `➕ منتج جديد: ${q}`,
+    exists: p => `«${esc(p)}» موجود من قبل.`, existsHidden: p => `«${esc(p)}» موجود بس مخبّى. ظهّرو من التطبيق.`,
+    catL: 'الفئة', unitL: 'بينباع بالـ', priceL: 'سعر البيع', costL: 'الكلفة', minL: 'نبّهني لما يوصل لـ', openL: 'موجود هلّق', noSalePrice: 'سعر البيع مش محدّد، قلّي ياه قبل ✅ أو حطّو بعدين.',
+    specialL: 'طلبية خاصة: ما في مخزن', newLine: (p, pr) => `🆕 بينزاد منتج جديد: ${p}${pr ? ` · سعر البيع ${pr}` : ''}`, nothingToChange: 'شو بدّك تغيّر بالمنتج؟ ما فهمت.',
+    belowAvg: a => `⚠️ السعر أقل من الكلفة (${a})`, stockNow: 'بالمخزن هلّق', stockAfter: 'بيصير', countSame: p => `العدد مزبوط: ${esc(p)} ما بدّو تغيير.`, needCount: 'قدّيش العدد؟', needName: 'شو اسم المنتج؟',
+    noProductOther: q => `ما في «${esc(q)}» بالمخزن.`, specialNoStock: p => `${esc(p)} طلبية خاصة، ما إلو مخزن.`,
     saved: no => `✅ تسجّل${no ? ` — facture ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', replaced: '✏️ تعدّلت، شوف البطاقة الجديدة تحت.', nothingWaiting: 'ما في شي ناطر تأكيد.', undone: no => `↩️ تراجعت${no ? ` — facture ${no} annulée` : ''}، ما عاد محسوب.`,
     already: 'هيدا تسجّل من قبل.', expired: 'خلص وقت هالتأكيد، ابعت الرسالة من جديد.', tooLate: 'ما بقى فيك تتراجع من هون، الغيه من التطبيق.', notYours: 'هيدا مش إلك.',
-    noProduct: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، زيدو بالتطبيق (Stock) وبعدين ابعتلي البيعة من جديد.`, closeProduct: q => `ما في «${esc(q)}» بالظبط. هيدول الأقرب، كبوس على المنتج:`,
+    noProduct: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، قلّي «زيد منتج جديد ${esc(q)} بسعر …» أو سجّل شراؤو، وبعدين ابعتلي البيعة.`, closeProduct: q => `ما في «${esc(q)}» بالظبط. هيدول الأقرب، كبوس على المنتج:`,
     which: (q, list) => `في أكتر من منتج بيشبه «${esc(q)}»، أيّا واحد؟\n${list}`,
     noPrice: p => `شو سعر ${esc(p)}؟ ما إلو سعر بالمخزن، قول السعر بالرسالة.`,
     needCost: p => `${esc(p)} طلبية خاصة: قول قدّيش دفعت بالسوق.`,
@@ -67,9 +73,15 @@ const R = {
     weOweNow: 'Dû maintenant', oweNothing: q => `Nous ne devons rien à ${esc(q)}.`, tooMuchSup: (q, m) => `Nous ne devons que ${m} GNF à ${esc(q)}.`, appliedTo: 'Pour', oldDebt: 'Ancienne dette',
     whichFrom: 'De quel compte part l’argent ?', whichTo: 'Vers quel compte ?', sameAcc: 'Il faut deux comptes différents.', receives: 'reçoit', fee: 'Frais', balAfter: 'Solde après', negWarn: a => `⚠️ ${esc(a)} passe en négatif`,
     nothingTransit: 'Aucune marchandise en transit.', chooseTransit: 'Quel envoi est arrivé ?', rateWas: 'avant',
+    newProduct: 'Nouveau produit', changeProduct: 'Modifier un produit', stockFix: 'Correction de stock', newProdBtn: q => `➕ Nouveau produit : ${q}`,
+    exists: p => `« ${esc(p)} » existe déjà.`, existsHidden: p => `« ${esc(p)} » existe déjà mais il est masqué : réaffichez-le dans l’application.`,
+    catL: 'Catégorie', unitL: 'Vendu à la', priceL: 'Prix de vente', costL: 'Coût', minL: 'Alerte quand il reste', openL: 'En stock maintenant', noSalePrice: 'Prix de vente non fixé : dites-le avant ✅ ou mettez-le plus tard.',
+    specialL: 'Commande spéciale : pas de stock', newLine: (p, pr) => `🆕 Nouveau produit ajouté : ${p}${pr ? ` · prix de vente ${pr}` : ''}`, nothingToChange: 'Que faut-il changer sur ce produit ? Je n’ai pas compris.',
+    belowAvg: a => `⚠️ Prix sous le coût (${a})`, stockNow: 'En stock maintenant', stockAfter: 'devient', countSame: p => `Le compte est juste : rien à changer pour ${esc(p)}.`, needCount: 'Combien ?', needName: 'Quel est le nom du produit ?',
+    noProductOther: q => `Pas de « ${esc(q)} » dans le stock.`, specialNoStock: p => `${esc(p)} est une commande spéciale, sans stock.`,
     saved: no => `✅ Enregistré${no ? ` — facture ${no}` : ''}`, cancelled: '❌ Annulé, rien n’a été enregistré.', replaced: '✏️ Modifiée, voir la nouvelle carte en dessous.', nothingWaiting: 'Rien n’attend de confirmation.', undone: no => `↩️ Annulé${no ? ` — facture ${no} annulée` : ''}, plus compté.`,
     already: 'Déjà enregistré.', expired: 'Cette confirmation a expiré, renvoyez le message.', tooLate: 'Trop tard pour annuler ici : annulez-le dans l’application.', notYours: 'Ce n’est pas à vous.',
-    noProduct: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, ajoutez-le dans l’application (Stock), puis renvoyez-moi la vente.`, closeProduct: q => `Pas exactement « ${esc(q)} ». Les plus proches, touchez le produit :`,
+    noProduct: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, dites « nouveau produit ${esc(q)} à … » ou enregistrez son achat, puis renvoyez-moi la vente.`, closeProduct: q => `Pas exactement « ${esc(q)} ». Les plus proches, touchez le produit :`,
     which: (q, list) => `Plusieurs produits ressemblent à « ${esc(q)} » ; lequel ?\n${list}`,
     noPrice: p => `Quel prix pour ${esc(p)} ? Il n’a pas de prix dans le stock : dites-le dans le message.`,
     needCost: p => `${esc(p)} est une commande spéciale : dites combien vous avez payé au marché.`,
@@ -100,9 +112,15 @@ R.en = {...R.fr,
   weOweNow: 'Owed now', oweNothing: q => `We owe nothing to ${esc(q)}.`, tooMuchSup: (q, m) => `We only owe ${m} GNF to ${esc(q)}.`, appliedTo: 'For', oldDebt: 'Old debt',
   whichFrom: 'Which account did the money leave?', whichTo: 'Into which account?', sameAcc: 'Pick two different accounts.', receives: 'receives', fee: 'Fee', balAfter: 'Balance after', negWarn: a => `⚠️ ${esc(a)} goes below zero`,
   nothingTransit: 'No goods in transit.', chooseTransit: 'Which shipment arrived?', rateWas: 'was',
+  newProduct: 'New product', changeProduct: 'Change a product', stockFix: 'Stock correction', newProdBtn: q => `➕ New product: ${q}`,
+  exists: p => `“${esc(p)}” already exists.`, existsHidden: p => `“${esc(p)}” already exists but is hidden: show it again in the app.`,
+  catL: 'Category', unitL: 'Sold by the', priceL: 'Sale price', costL: 'Cost', minL: 'Alert when stock reaches', openL: 'In stock now', noSalePrice: 'No sale price yet: say it before ✅ or set it later.',
+  specialL: 'Special order: no stock kept', newLine: (p, pr) => `🆕 New product added: ${p}${pr ? ` · sale price ${pr}` : ''}`, nothingToChange: 'What should change on this product? I didn’t get it.',
+  belowAvg: a => `⚠️ Price below cost (${a})`, stockNow: 'In stock now', stockAfter: 'becomes', countSame: p => `The count matches: nothing to change for ${esc(p)}.`, needCount: 'How many?', needName: 'What is the product called?',
+  noProductOther: q => `No “${esc(q)}” in stock.`, specialNoStock: p => `${esc(p)} is a special order, with no stock.`,
   saved: no => `✅ Saved${no ? ` — invoice ${no}` : ''}`, cancelled: '❌ Cancelled, nothing was saved.', replaced: '✏️ Changed, see the new card below.', nothingWaiting: 'Nothing is waiting for confirmation.', undone: no => `↩️ Undone${no ? ` — invoice ${no} voided` : ''}.`,
   already: 'Already saved.', expired: 'This confirmation expired; send the message again.', tooLate: 'Too late to undo here: void it in the app.', notYours: 'Not yours.',
-  noProduct: q => `No “${esc(q)}” in stock. If it is a new product, add it in the app (Stock), then send me the sale again.`, closeProduct: q => `No exact “${esc(q)}”. The closest ones, tap the product:`,
+  noProduct: q => `No “${esc(q)}” in stock. If it is new, say “new product ${esc(q)} at …” or record its purchase, then send me the sale again.`, closeProduct: q => `No exact “${esc(q)}”. The closest ones, tap the product:`,
   which: (q, list) => `Several products look like “${esc(q)}”; which one?\n${list}`,
   noPrice: p => `What price for ${esc(p)}? It has no price in stock; say it in the message.`, needCost: p => `${esc(p)} is a special order: say what you paid at the market.`,
   needCustomer: 'For whom? A credit sale or a later delivery needs the customer’s name.', noCustomer: q => `No customer “${esc(q)}”. A payment must come from a recorded customer.`,
@@ -131,6 +149,33 @@ function pickAnyAccount(S, id){
   return pickAccount(S, '');
 }
 const todayRate = D => (D.rate && +D.rate.rate) || 0;
+const UNIT_FR = {piece: 'pièce', box: 'boîte', carton: 'carton', set: 'set', pair: 'paire', meter: 'mètre', roll: 'rouleau', bar: 'barre', kg: 'kg', liter: 'litre', lot: 'lot'};
+const UNITS = Object.keys(UNIT_FR);
+const REASON = {
+  ar: {'Opening stock': 'مخزون أوّلي', 'Stock count correction': 'تصحيح بعد العدّ', 'Damaged or lost': 'تالف أو ضايع', 'Own use': 'استعمال خاص', 'Other increase': 'زيادة', 'Other decrease': 'نقصان'},
+  fr: {'Opening stock': 'Stock d’ouverture', 'Stock count correction': 'Correction après comptage', 'Damaged or lost': 'Abîmé ou perdu', 'Own use': 'Usage propre', 'Other increase': 'Autre entrée', 'Other decrease': 'Autre sortie'}
+};
+const DECREASE = ['Damaged or lost', 'Own use', 'Other decrease'];
+const ADJ_REASONS_OK = r => r in REASON.fr;
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+// the app allows the same name and model under different brands: only name + brand + model together are unique
+const findDup = (S, name, brand, sku, except) => Object.entries(S.allProducts || S.products).find(([k, p]) => k !== except && same(p.name, name) && same(p.brand, brand) && same(p.sku, sku));
+const cap = t => { t = String(t || '').trim(); return t ? t[0].toUpperCase() + t.slice(1) : t; };
+// a product he names that is not in the list: name, brand and model from the AI, or split from his words
+function newProductFrom(S, it){
+  let name = String(it.new_name || '').trim(), brand = String(it.new_brand || '').trim(), sku = String(it.new_model || '').trim();
+  if (!name){
+    const brands = new Map([...['Samsung', 'LG', 'Sharp', 'Hisense', 'Haier', 'Nasco', 'TCL', 'Midea', 'Grohe', 'Roca', 'Beko', 'Westpool'], ...Object.values(S.products).map(p => p.brand).filter(Boolean)].map(b => [b.toLowerCase(), b]));
+    const rest = [];
+    for (const w of String(it.product_query || '').trim().split(/\s+/).filter(Boolean)){
+      if (!brand && brands.has(w.toLowerCase())) brand = brands.get(w.toLowerCase());
+      else if (!sku && /\d/.test(w) && /[a-z]/i.test(w) && !/^\d+(mm|cm|m|l|w|kg|v)$/i.test(w)) sku = w.toUpperCase();
+      else rest.push(w);
+    }
+    name = cap(rest.join(' '));
+  }
+  return {name: cap(name).slice(0, 80), brand: brand.slice(0, 40), sku: sku.slice(0, 40), category: String(it.new_category || '').trim().slice(0, 40), price: Math.max(0, Math.round(n(it.sale_price) || 0))};
+}
 const validDate = (d, today) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= today ? d : today;
 const custLine = (S, c) => c.id ? esc(S.customers[c.id].name) : c.newName ? `${esc(c.newName)}` : '';
 
@@ -230,17 +275,29 @@ export function makeDraft(fn, args, ctx){
     const status = args.arrived === true ? 'received' : args.arrived === false ? 'ordered' : kind === 'import' ? 'ordered' : 'received';
     let rate = 1, autoRate = false;
     if (fx){ rate = n(args.rate) > 0 ? n(args.rate) : currency === 'USD' ? todayRate(D) : 0; autoRate = !(n(args.rate) > 0); if (!(rate > 0)) return fail(w.needRate(currency)); }
-    const lines = [];
+    const lines = [], fresh = {}; // fresh: line index -> new product to add with the purchase
     for (const [idx, it] of raw.entries()){
-      const fp = findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query}, aliases.products);
-      if (fp.options) return ask('product', it.product_query, (fp.partial ? w.closeProduct : w.chooseProduct)(it.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})));
-      if (!fp.id) return fail(w.noProductBuy(it.product_query || it.product_id || ''));
-      const p = S.products[fp.id], q = n(it.qty); if (!(q > 0)) return fail(w.badQty(prodName(p)));
+      const named = it.new_name || it.product_query || '';
+      const fp = it.new_product ? {} : findProduct(S, {id: it.product_id, candidates: it.candidate_ids, query: it.product_query || it.new_name}, aliases.products);
+      const newBtn = named ? [{label: w.newProdBtn(prodName(newProductFrom(S, it))), set: {item: idx, new_product: true}}] : [];
+      if (fp.options) return ask('product', named, (fp.partial ? w.closeProduct : w.chooseProduct)(named), [...fp.options.map(k => ({label: prodName(S.products[k]), set: {item: idx, product_id: k}})), ...(fp.partial ? newBtn : [])]);
+      let p;
+      if (fp.id) p = S.products[fp.id];
+      else if (it.new_product || (it.new_name && !it.product_id)){
+        const np = newProductFrom(S, it);
+        if (!np.name) return fail(w.needName);
+        const dup = findDup(S, np.name, np.brand, np.sku);
+        if (dup && dup[1].active !== false) p = S.products[dup[0]], fp.id = dup[0];
+        else if (dup) return fail(w.existsHidden(prodName(dup[1])));
+        else { fresh[idx] = np; p = np; }
+      } else if (newBtn.length) return ask('product', named, w.noProductOther(named), newBtn);
+      else return fail(w.noItemsBuy);
+      const q = n(it.qty); if (!(q > 0)) return fail(w.badQty(prodName(p)));
       let price = n(it.unit_price);
       if (!(price > 0) && n(it.line_total) > 0) price = n(it.line_total) / q;
       if (!(price > 0) && !fx) price = +p.cost || 0;
       if (!(price > 0)) return fail(w.noCostPrice(prodName(p)));
-      lines.push({productId: fp.id, qty: r3(q), price: fx ? r2(price) : Math.round(price)});
+      lines.push({productId: fp.id || '', qty: r3(q), price: fx ? r2(price) : Math.round(price)});
     }
     const extras = (Array.isArray(args.extras) ? args.extras : []).filter(x => n(x.amount) > 0).map(x => ({label: String(x.label || '').trim().slice(0, 60) || 'Other cost', amount: Math.round(n(x.amount)), accountId: x.not_paid ? '' : pickAccount(S, x.account_id)}));
     const c = ctx.core.purchaseCalc({currency, rate, lines, extras, payments: {}});
@@ -255,14 +312,16 @@ export function makeDraft(fn, args, ctx){
     else { accAmt = currency === 'USD' ? r2(sum(lines, l => l.qty * l.price)) : r2(c.goods / pr); gnfAmt = Math.round(c.goods); }
     if (gnfAmt > c.goods + 0.5) return fail(w.tooMuchPaid(gnf(c.goods)));
     const payment = accAmt > 0 ? {amount: Math.round(gnfAmt), ...(usd ? {fxAmount: accAmt, rate: pr} : {}), accountId: payAcc} : null;
-    const plan = {supplier, kind, currency, rate, status, lines, extras, payment, ref: String(args.ref || '').trim().slice(0, 60), date, note: String(args.note || '').slice(0, 200)};
+    const plan = {supplier, kind, currency, rate, status, lines, extras, payment, fresh, ref: String(args.ref || '').trim().slice(0, 60), date, note: String(args.note || '').slice(0, 200)};
     const owed = c.goods - (payment ? payment.amount : 0), warns = [];
-    c.lines.forEach((l, i) => { const p = S.products[lines[i].productId]; if (+p.price > 0 && l.unit > +p.price) warns.push(w.unitVsPrice(esc(prodName(p)), gnf(l.unit), gnf(p.price))); });
+    const pOf = i => fresh[i] || S.products[lines[i].productId];
+    c.lines.forEach((l, i) => { const p = pOf(i); if (+p.price > 0 && l.unit > +p.price) warns.push(w.unitVsPrice(esc(prodName(p)), gnf(l.unit), gnf(p.price))); });
+    for (const [i, np] of Object.entries(fresh)){ warns.unshift(w.newLine(esc(prodName(np)), np.price ? gnf(np.price) : '')); if (!np.price) warns.push(w.noSalePrice); }
     const who = supplier.id ? `🏪 ${esc(S.suppliers[supplier.id].name)}` : supplier.newName ? `🏪 ${esc(supplier.newName)} (${w.newSup})` : `🏪 ${w.noSup}`;
     const payLine = !payment ? `${w.allCreditSup}: <b>${gnf(c.goods)}</b>`
       : `${w.paidSup}: ${usd ? `${fa(payment.fxAmount, 'USD')} × ${gnf(pr)} = ` : ''}${gnf(payment.amount)} ${w.from} ${esc(accName(S, payAcc))}${owed > 0.5 ? ` · ${w.weOweAfter}: <b>${gnf(owed)}</b>` : ''}`;
     const text = [`📦 <b>${w.purchase}</b>${kind === 'import' ? ' · Import' : ''} — ${w.confirm}`, who,
-      ...lines.map((l, i) => `• ${esc(prodName(S.products[l.productId]))} × ${qty(l.qty)} × ${fx ? curAmt(l.price, currency) : gnf(l.price)} = ${gnf(c.lines[i].goods)}`),
+      ...lines.map((l, i) => `• ${fresh[i] ? '🆕 ' : ''}${esc(prodName(pOf(i)))} × ${qty(l.qty)} × ${fx ? curAmt(l.price, currency) : gnf(l.price)} = ${gnf(c.lines[i].goods)}`),
       fx ? w.rateLine(currency, rate, autoRate) : '',
       ...extras.map(x => `+ ${esc(x.label)}: ${gnf(x.amount)} ${x.accountId ? `${w.from} ${esc(accName(S, x.accountId))}` : `(${w.notPaid})`}`),
       `${w.goods}: <b>${gnf(c.goods)} GNF</b>${extras.length ? ` · ${w.landed}: <b>${gnf(c.landed)} GNF</b>` : ''}`, payLine,
@@ -348,6 +407,64 @@ export function makeDraft(fn, args, ctx){
     const plan = {date, rate};
     const text = [`💱 <b>${w.rateT}</b> — ${w.confirm}`, `1 USD = <b>${gnf(rate)} GNF</b>${was ? ` (${w.rateWas} ${gnf(was)})` : ''}`, dateLine].filter(Boolean).join('\n');
     return {ok: true, kind: 'rate', lang, plan, text};
+  }
+
+  if (fn === 'record_product'){
+    const name = cap(String(args.name || '').trim()).slice(0, 80), brand = String(args.brand || '').trim().slice(0, 40), sku = String(args.model || '').trim().slice(0, 40);
+    if (!name) return fail(w.needName);
+    const dup = findDup(S, name, brand, sku);
+    if (dup) return fail(dup[1].active === false ? w.existsHidden(prodName(dup[1])) : w.exists(prodName(dup[1])));
+    const special = !!args.special, unit = UNITS.includes(args.unit) ? args.unit : special ? 'lot' : 'piece';
+    const price = special ? 0 : Math.max(0, Math.round(n(args.price) || 0)), cost = special ? 0 : Math.max(0, Math.round(n(args.cost) || 0)), min = special ? 0 : Math.max(0, n(args.min) || 0);
+    const open = special ? 0 : Math.max(0, r3(n(args.qty_in_stock) || 0));
+    const plan = {name, brand, sku, category: String(args.category || '').trim().slice(0, 40), unit, price, cost, min, open, special, note: String(args.note || '').slice(0, 200)};
+    const text = [`🆕 <b>${w.newProduct}</b> — ${w.confirm}`, `<b>${esc(prodName(plan))}</b>`, plan.category ? `${w.catL}: ${esc(plan.category)}` : '', `${w.unitL}: ${UNIT_FR[unit]}`,
+      special ? w.specialL : `${w.priceL}: <b>${price ? gnf(price) + ' GNF' : '—'}</b>`, !special && cost ? `${w.costL}: ${gnf(cost)}` : '', min ? `${w.minL}: ${qty(min)}` : '',
+      !special ? `${w.openL}: ${qty(open)}` : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', !special && !price ? w.noSalePrice : '', !special && price && cost && price < cost ? w.belowAvg(gnf(cost)) : ''].filter(Boolean).join('\n');
+    return {ok: true, kind: 'product', lang, plan, text};
+  }
+
+  if (fn === 'change_product' || fn === 'record_stock'){
+    const fp = findProduct(S, {id: args.product_id, candidates: args.candidate_ids, query: args.product_query}, aliases.products);
+    if (fp.options) return ask('product', args.product_query, (fp.partial ? w.closeProduct : w.chooseProduct)(args.product_query), fp.options.map(k => ({label: prodName(S.products[k]), set: {product_id: k}})));
+    if (!fp.id) return fail(w.noProductOther(args.product_query || ''));
+    const pid = fp.id, p = S.products[pid], x = D.prod[pid] || {stock: 0, avg: 0, avail: 0, reserved: 0};
+
+    if (fn === 'change_product'){
+      const ch = {};
+      for (const [k, v] of [['price', args.price], ['cost', args.cost], ['min', args.min]]) if (v != null && v !== '' && n(v) >= 0 && n(v) !== (+p[k] || 0)) ch[k] = k === 'min' ? n(v) : Math.round(n(v));
+      for (const [k, v] of [['name', args.name], ['brand', args.brand], ['sku', args.model]]) if (v != null && String(v).trim() && !same(v, p[k])) ch[k] = k === 'name' ? cap(String(v).trim()).slice(0, 80) : String(v).trim().slice(0, 40);
+      if (args.unit && UNITS.includes(args.unit) && args.unit !== (p.unit || 'piece')) ch.unit = args.unit;
+      if (!Object.keys(ch).length) return fail(w.nothingToChange);
+      const next = {...p, ...ch};
+      if ('name' in ch || 'brand' in ch || 'sku' in ch){ const dup = findDup(S, next.name, next.brand, next.sku, pid); if (dup) return fail(w.exists(prodName(dup[1]))); }
+      const label = {price: w.priceL, cost: w.costL, min: w.minL, name: 'Nom', brand: 'Marque', sku: 'Modèle', unit: w.unitL};
+      const show = (k, v) => k === 'price' || k === 'cost' ? (v ? gnf(v) : '—') : k === 'min' ? qty(+v || 0) : k === 'unit' ? UNIT_FR[v || 'piece'] : esc(v || '—');
+      const plan = {productId: pid, changes: ch, before: Object.fromEntries(Object.keys(ch).map(k => [k, p[k] ?? (k === 'unit' ? 'piece' : ['price', 'cost', 'min'].includes(k) ? 0 : '')]))};
+      const text = [`✏️ <b>${w.changeProduct}</b> — ${w.confirm}`, `<b>${esc(prodName(p))}</b>`,
+        ...Object.keys(ch).map(k => `${label[k]}: ${show(k, plan.before[k])} → <b>${show(k, ch[k])}</b>`),
+        'price' in ch && x.avg > 0 && ch.price < x.avg ? w.belowAvg(gnf(x.avg)) : ''].filter(Boolean).join('\n');
+      return {ok: true, kind: 'product_change', lang, plan, text};
+    }
+
+    if (p.special) return fail(w.specialNoStock(prodName(p)));
+    const reason = ADJ_REASONS_OK(args.reason) ? args.reason : (args.counted != null && args.counted !== '' ? 'Stock count correction' : 'Other decrease');
+    let q;
+    if (reason === 'Stock count correction'){
+      const counted = n(args.counted != null && args.counted !== '' ? args.counted : args.qty);
+      if (!(counted >= 0)) return fail(w.needCount);
+      q = r3(counted - x.stock);
+      if (!q) return fail(w.countSame(prodName(p)));
+    } else {
+      q = n(args.qty); if (!(q > 0)) return fail(w.needCount);
+      q = r3(DECREASE.includes(reason) ? -q : q);
+    }
+    const unitCost = q > 0 ? (n(args.unit_cost) > 0 ? Math.round(n(args.unit_cost)) : (+p.cost || Math.round(x.avg || 0))) : 0;
+    const plan = {productId: pid, qty: q, unitCost, reason, date, note: String(args.note || '').slice(0, 200)};
+    const text = [`📋 <b>${w.stockFix}</b> — ${w.confirm}`, `<b>${esc(prodName(p))}</b> · ${esc((REASON[lang] || REASON.fr)[reason])}`,
+      `${w.stockNow}: ${qty(x.stock)} → ${w.stockAfter}: <b>${qty(r3(x.stock + q))}</b> (${q > 0 ? '+' : ''}${qty(q)})`,
+      q > 0 && unitCost ? `${w.costL}: ${gnf(unitCost)}` : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
+    return {ok: true, kind: 'stock', lang, plan, text};
   }
 
   if (fn === 'record_delivery'){
@@ -444,11 +561,20 @@ export function buildWrites(kind, plan, ctx, by){
       supplierId = uid();
       writes.push({col: 'suppliers', id: supplierId, data: {name: plan.supplier.newName, phone: '', kind: plan.kind, location: '', note: 'Added by voice (Telegram)', editedAt: at}});
     }
-    for (const l of plan.lines) if (!S.products[l.productId]) throw new Error('product gone');
+    const lines = plan.lines.map((l, i) => {
+      const np = (plan.fresh || {})[i];
+      if (!np){ if (!S.products[l.productId]) throw new Error('product gone'); return l; }
+      if (findDup(S, np.name, np.brand, np.sku)) throw new Error(`${prodName(np)} already exists`);
+      const pid = uid();
+      const c = ctx.core ? ctx.core.purchaseCalc({currency: plan.currency, rate: plan.rate, lines: plan.lines, extras: plan.extras, payments: {}}).lines[i] : null;
+      writes.push({col: 'products', id: pid, data: {name: np.name, sku: np.sku, category: np.category, brand: np.brand, unit: 'piece', price: np.price, cost: Math.round(c ? c.unit : l.price), min: 0, note: '', special: false, active: true, editedAt: at, createdAt: at, by, via: 'telegram'}, mustNotExist: true});
+      undo.push({col: 'products', id: pid, del: true});
+      return {...l, productId: pid};
+    });
     const payments = plan.payment ? {[uid()]: {...plan.payment, method: (S.accounts[plan.payment.accountId] || {}).name || 'Cash', date: plan.date || today, note: 'Paid with the purchase', by, at}} : {};
     const id = uid(), date = plan.date || today;
     writes.push({col: 'purchases', id, data: {date, ref: plan.ref || '', supplierId, kind: plan.kind, currency: plan.currency, rate: plan.currency === 'GNF' ? 1 : plan.rate,
-      status: plan.status, receivedDate: plan.status === 'received' ? date : '', lines: plan.lines, extras: plan.extras.map(x => ({label: x.label, amount: x.amount, accountId: x.accountId || '', paidDate: ''})),
+      status: plan.status, receivedDate: plan.status === 'received' ? date : '', lines, extras: plan.extras.map(x => ({label: x.label, amount: x.amount, accountId: x.accountId || '', paidDate: ''})),
       payments, note: plan.note || '', by, createdAt: at, editedAt: at, via: 'telegram'}, mustNotExist: true});
     undo.push({col: 'purchases', id, del: true});
     return {writes, undo, label: ''};
@@ -461,6 +587,33 @@ export function buildWrites(kind, plan, ctx, by){
       writes.push({col: pt.col, id: pt.id, data: {payments: {[key]: {amount: pt.amount, ...(plan.usd ? {fxAmount: pt.fx, rate: plan.rate} : {}), accountId: plan.accountId, method: (S.accounts[plan.accountId] || {}).name || 'Cash', date: plan.date || today, note: plan.note || '', by, at}}}, paths: [['payments', key]]});
       undo.push({col: pt.col, id: pt.id, field: 'payments', key});
     }
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'product'){
+    if (findDup(S, plan.name, plan.brand, plan.sku)) throw new Error(`${prodName(plan)} already exists`);
+    const pid = uid();
+    writes.push({col: 'products', id: pid, data: {name: plan.name, sku: plan.sku, category: plan.category, brand: plan.brand, unit: plan.unit, price: plan.price, cost: plan.cost, min: plan.min, note: plan.note || '', special: plan.special, active: true, editedAt: at, createdAt: at, by, via: 'telegram'}, mustNotExist: true});
+    undo.push({col: 'products', id: pid, del: true});
+    if (plan.open > 0){
+      const aid = uid();
+      writes.push({col: 'adjustments', id: aid, data: {date: today, productId: pid, qty: plan.open, unitCost: plan.cost || 0, reason: 'Opening stock', note: '', by, at, via: 'telegram'}, mustNotExist: true});
+      undo.push({col: 'adjustments', id: aid, del: true});
+    }
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'product_change'){
+    const p = S.products[plan.productId];
+    if (!p) throw new Error('product gone');
+    const keys = Object.keys(plan.changes);
+    writes.push({col: 'products', id: plan.productId, data: {...plan.changes, editedAt: at}, paths: [...keys, 'editedAt'].map(k => [k])});
+    undo.push({col: 'products', id: plan.productId, restore: plan.before});
+    return {writes, undo, label: ''};
+  }
+  if (kind === 'stock'){
+    if (!S.products[plan.productId]) throw new Error('product gone');
+    const id = uid();
+    writes.push({col: 'adjustments', id, data: {date: plan.date || today, productId: plan.productId, qty: plan.qty, unitCost: plan.unitCost, reason: plan.reason, note: plan.note || '', by, at, via: 'telegram'}, mustNotExist: true});
+    undo.push({col: 'adjustments', id, del: true}); // adjustments are removed, as the app has no void for them
     return {writes, undo, label: ''};
   }
   if (kind === 'transfer'){
@@ -502,7 +655,10 @@ export function undoWrites(undo, by){
 // Apply a tapped choice to the AI's answer, so the draft can be made again.
 export function applyChoice(args, set){
   const a = JSON.parse(JSON.stringify(args || {}));
-  if (set.item != null && Array.isArray(a.items) && a.items[set.item]){ a.items[set.item].product_id = set.product_id; delete a.items[set.item].candidate_ids; }
+  if (set.item != null && Array.isArray(a.items) && a.items[set.item]){
+    const it = a.items[set.item]; delete it.candidate_ids;
+    if (set.new_product){ it.new_product = true; delete it.product_id; } else { it.product_id = set.product_id; delete it.new_product; }
+  } else if (set.product_id) a.product_id = set.product_id;
   if (set.customer_id){ a.customer_id = set.customer_id; delete a.customer_new; }
   if (set.customer_new) a.customer_new = true;
   if (set.invoice_no) a.invoice_no = set.invoice_no;
