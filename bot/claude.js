@@ -99,9 +99,10 @@ export async function understandWithClaude(env, S, {audio, text}){
     heard = t.text; ears = t.model;
     if (!heard) return {name: 'unclear', args: {lang: 'ar', heard: ''}, model: ears};
   }
-  const message = audio ? `Transcript of the owner's voice note (it may contain transcription mistakes; judge by sound and meaning):\n«${heard}»` : String(text || '').slice(0, 2000);
+  const message = audio ? `Transcript of the owner's voice note (it may contain transcription mistakes; judge by sound and meaning). In "heard", rewrite it with names in Latin letters and numbers as digits:\n«${heard}»` : String(text || '').slice(0, 2000);
   const r = await claudeUnderstand(env, S, message);
-  if (audio) r.args = {...r.args, heard};
+  // the AI's version keeps his Arabic but writes names in Latin letters and numbers as digits; the raw transcript is the fallback
+  if (audio) r.args = {...r.args, heard: String(r.args.heard || '').trim() || heard};
   r.model = ears ? `${ears} + ${r.model}` : r.model;
   return r;
 }

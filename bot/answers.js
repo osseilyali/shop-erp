@@ -10,12 +10,12 @@ const MAX_LINES = 12;
 /* ----- words in each language (Arabic is written the way it is said in Lebanon, kept simple) ----- */
 const W = {
   ar: {
-    days: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
+    days: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], // dates are technical: French, as everywhere in the shop
     today: 'اليوم', yesterday: 'مبارح', this_week: 'هالجمعة', last_week: 'الجمعة الماضية', this_month: 'هالشهر', last_month: 'الشهر الماضي', this_year: 'هالسنة', all: 'من الأول لهلّق',
-    sales: 'المبيعات', invoices: n => n === 1 ? 'فاتورة وحدة' : n === 2 ? 'فاتورتين' : n <= 10 ? `${n} فواتير` : `${n} فاتورة`, comma: '، ', cogs: 'كلفة البضاعة', gross: 'الربح الإجمالي', expenses: 'المصاريف', net: 'صافي الربح', cashIn: 'المقبوض',
+    sales: 'المبيعات', invoices: n => `${n} facture${n === 1 ? '' : 's'}`, comma: '، ', cogs: 'كلفة البضاعة', gross: 'الربح الإجمالي', expenses: 'المصاريف', net: 'صافي الربح', cashIn: 'المقبوض',
     noSales: 'ما في مبيعات', inStock: 'بالمخزن', kept: n => `${n} محجوزة للزباين`, free: n => `${n} متاحة`, price: 'سعر البيع', avg: 'متوسط الكلفة', special: 'طلبية خاصة، ما إلها مخزون',
     noProduct: q => `ما لقيت منتج بهالاسم${q ? `: «${esc(q)}»` : ''}.`, more: n => `… و${n} غيرن`,
-    owes: 'عليه', credit: 'إلو عندنا (دفع زيادة)', settled: 'ما عليه شي', unpaid: 'فواتير مش مدفوعة', lastPay: 'آخر دفعة', noCustomer: q => `ما لقيت زبون بهالاسم${q ? `: «${esc(q)}»` : ''}.`,
+    owes: 'عليه', credit: 'إلو عندنا (دفع زيادة)', settled: 'ما عليه شي', unpaid: 'factures مش مدفوعة', lastPay: 'آخر دفعة', noCustomer: q => `ما لقيت زبون بهالاسم${q ? `: «${esc(q)}»` : ''}.`,
     debtors: 'الزباين اللي عليهم مصاري', totalOwed: 'المجموع', nobodyOwes: 'ما في حدا عليه مصاري. 👍',
     weOwe: 'علينا لـ', suppliersOwed: 'شو علينا للموردين', noSupplier: q => `ما لقيت مورّد بهالاسم${q ? `: «${esc(q)}»` : ''}.`, weOweNothing: 'ما علينا شي لحدا.', supSettled: 'ما علينا شي',
     money: 'المصاري بالحسابات', totalGnf: 'المجموع بالفرنك',
@@ -65,6 +65,12 @@ W.en = {...W.fr,
   heard: 'Heard'
 };
 export const words = lang => W[lang] || W.ar;
+
+// Technical names in French: expense categories and the shop's standard accounts (names the owner typed himself stay as they are).
+const CAT_FR = {'Rent': 'Loyer', 'Salaries': 'Salaires', 'Transport & fuel': 'Transport et carburant', 'Electricity & generator': 'Électricité et groupe', 'Phone & internet': 'Téléphone et internet', 'Taxes & fees': 'Taxes et frais', 'Repairs & maintenance': 'Réparations et entretien', 'Meals': 'Repas', 'Other': 'Autre', 'Bank & mobile money fees': 'Frais bancaires et mobile money', 'Cash count difference': 'Écart de caisse'};
+const ACC_FR = {'Cash box': 'Caisse', 'Home safe': 'Coffre (maison)', 'Bank account': 'Banque', 'US dollars': 'Dollars US', 'Bank': 'Banque'};
+export const catFr = c => CAT_FR[c] || c;
+export const accFr = name => ACC_FR[String(name || '').trim()] || name;
 
 /* ----- dates and periods ----- */
 const shift = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
@@ -122,7 +128,7 @@ export function answer(fn, args, ctx){
     }
     case 'expenses': {
       const pr = period(args, today), st = core.periodStats(D, x => pr.pred(x)), byCat = {};
-      for (const e of st.ex) byCat[e.category || '—'] = (byCat[e.category || '—'] || 0) + e.amount;
+      for (const e of st.ex){ const c = catFr(e.category || '—'); byCat[c] = (byCat[c] || 0) + e.amount; }
       out.push(`🧾 <b>${w.expList} · ${esc(periodTitle(pr, w))}</b>`);
       if (!st.ex.length) { out.push(w.noExp + '.'); break; }
       Object.entries(byCat).sort((a, b) => b[1] - a[1]).forEach(([c, v]) => out.push(`• ${esc(c)}: ${gnf(v)}`));
@@ -189,7 +195,7 @@ export function answer(fn, args, ctx){
     case 'money': {
       const accs = Object.entries(S.accounts).filter(([id, a]) => a.active !== false && D.acc[id] && (!args.account_id || id === args.account_id));
       out.push(`💰 <b>${w.money}</b>`);
-      accs.forEach(([id, a]) => { const x = D.acc[id]; out.push(`• ${esc(a.name)}: <b>${x.cur === 'USD' ? '$' + qty(Math.round(x.bal * 100) / 100) : gnf(x.bal) + ' GNF'}</b>`); });
+      accs.forEach(([id, a]) => { const x = D.acc[id]; out.push(`• ${esc(accFr(a.name))}: <b>${x.cur === 'USD' ? '$' + qty(Math.round(x.bal * 100) / 100) : gnf(x.bal) + ' GNF'}</b>`); });
       if (accs.length > 1) out.push(`${w.totalGnf}: <b>${gnf(sum(accs.filter(([id]) => D.acc[id].cur !== 'USD'), ([id]) => D.acc[id].bal))} GNF</b>`);
       break;
     }

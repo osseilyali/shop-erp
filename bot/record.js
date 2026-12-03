@@ -1,7 +1,7 @@
 // Recording by voice: the AI's understanding becomes a draft that is checked like the app checks it, shown to the
 // owner as a card, and saved only when he taps ✅. Records are written exactly the way the app writes them.
 import { sum, r3, money, qtyFmt, todayStr, invNo, invNoS, EXP_CATS } from '../core.js';
-import { esc, dayLabel, words } from './answers.js';
+import { esc, dayLabel, words, catFr, accFr } from './answers.js';
 
 const gnf = n => money(n).replace(/,/g, ' ');
 const qty = n => qtyFmt(n).replace(/,/g, ' ');
@@ -19,7 +19,7 @@ const R = {
     later: '🚚 البضاعة بتتسلّم بعدين', from: 'من', note: 'ملاحظة', owesNow: 'عليه هلّق', owesAfter: 'بعد الدفعة', creditAfter: 'بيصير إلو عندنا',
     left: 'بعد التسليم بيبقى', nothingLeft: 'بعد التسليم ما بيبقى شي ناطر', stockShort: (p, a) => `⚠️ ${p}: باقي ${a} بس بالمخزن`, belowCost: p => `⚠️ ${p}: السعر أقل من الكلفة`,
     marketCost: 'دفعت بالسوق',
-    saved: no => `✅ تسجّل${no ? ` — فاتورة ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', undone: no => `↩️ تراجعت${no ? ` — الفاتورة ${no} ملغاة` : ''}، ما عاد محسوب.`,
+    saved: no => `✅ تسجّل${no ? ` — facture ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', undone: no => `↩️ تراجعت${no ? ` — facture ${no} annulée` : ''}، ما عاد محسوب.`,
     already: 'هيدا تسجّل من قبل.', expired: 'خلص وقت هالتأكيد، ابعت الرسالة من جديد.', tooLate: 'ما بقى فيك تتراجع من هون، الغيه من التطبيق.', notYours: 'هيدا مش إلك.',
     noProduct: q => `ما لقيت منتج «${esc(q)}» بالمخزن. قول الاسم متل ما هو مسجّل، أو سجّل البيع من التطبيق.`,
     which: (q, list) => `في أكتر من منتج بيشبه «${esc(q)}»، أيّا واحد؟\n${list}`,
@@ -30,8 +30,8 @@ const R = {
     whichCustomer: (q, list) => `في أكتر من زبون بيشبه «${esc(q)}»، أيّا واحد؟\n${list}`,
     badAmount: 'قدّيش المبلغ؟ ما فهمت الرقم.', noItems: 'شو بعت؟ ما فهمت المنتج.', badQty: p => `قدّيش العدد من ${esc(p)}؟`,
     nothingPending: who => `ما في بضاعة ناطرة تسليم${who ? ` لـ ${esc(who)}` : ''}.`,
-    whichInvoice: list => `في أكتر من فاتورة ناطرة تسليم، أيّا وحدة؟ قول رقم الفاتورة:\n${list}`,
-    notOnInvoice: p => `${esc(p)} مش ناطر تسليم على هالفاتورة.`, tooMany: (p, a) => `${esc(p)}: باقي ${a} بس للتسليم.`
+    whichInvoice: list => `في أكتر من facture ناطرة تسليم، أيّا وحدة؟ قول رقم الـ facture:\n${list}`,
+    notOnInvoice: p => `${esc(p)} مش ناطر تسليم على هيدي الـ facture.`, tooMany: (p, a) => `${esc(p)}: باقي ${a} بس للتسليم.`
   },
   fr: {
     confirm: 'Confirmer ?', save: '✅ Enregistrer', cancel: '❌ Annuler', undo: '↩️ Annuler l’enregistrement',
@@ -98,7 +98,7 @@ function pickAccount(S, id){
   if (id && list.some(([k]) => k === id)) return id;
   return (list.find(([k]) => k === 'cash') || list[0])[0];
 }
-const accName = (S, id) => (S.accounts[id] || {}).name || '—';
+const accName = (S, id) => accFr((S.accounts[id] || {}).name || '—');
 const validDate = (d, today) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d <= today ? d : today;
 const custLine = (S, c) => c.id ? esc(S.customers[c.id].name) : c.newName ? `${esc(c.newName)}` : '';
 
@@ -112,7 +112,7 @@ export function makeDraft(fn, args, ctx){
     const amount = n(args.amount); if (!(amount > 0)) return fail(w.badAmount);
     const category = EXP_CATS.includes(args.category) ? args.category : 'Other', accountId = pickAccount(S, args.account_id);
     const plan = {category, amount: Math.round(amount), accountId, date, note: String(args.note || '').slice(0, 200)};
-    const text = [`💸 <b>${w.expense}</b> — ${w.confirm}`, `${esc(category)}: <b>${gnf(plan.amount)} GNF</b>`, accountId ? `${w.from} ${esc(accName(S, accountId))}` : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
+    const text = [`💸 <b>${w.expense}</b> — ${w.confirm}`, `${esc(catFr(category))}: <b>${gnf(plan.amount)} GNF</b>`, accountId ? `${w.from} ${esc(accName(S, accountId))}` : '', plan.note ? `${w.note}: ${esc(plan.note)}` : '', dateLine].filter(Boolean).join('\n');
     return {ok: true, kind: 'expense', lang, plan, text};
   }
 

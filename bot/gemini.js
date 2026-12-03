@@ -8,7 +8,7 @@ const PERIOD = {
   date: S_('YYYY-MM-DD, only when period is "day".')
 };
 const COMMON = {
-  heard: S_('What the owner said, word for word, in the language and script he used (Arabic script for Arabic words, Latin for French).'),
+  heard: S_('What the owner said, word for word: Arabic words in Arabic script, but names of people, products and brands in Latin letters with French spelling (Mamadou, Frigo Samsung), and every number as digits with spaces (3 000 000, 2).'),
   lang: S_('Language to answer in: "ar" if he spoke mostly Arabic (even with French words), "fr" if French, "en" if English.', {enum: ['ar', 'fr', 'en']})
 };
 const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...COMMON}, required: [...required, 'heard', 'lang']}});
@@ -19,7 +19,7 @@ export const TOOLS = [
   fn('expenses', 'What was spent (expenses by category) in a period.', PERIOD, ['period']),
   fn('stock', 'How many of a product are in stock, its price or cost. Use for "how many … are left", "do we have …".', {
     product_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'Ids from the PRODUCTS list that match what he asked about. For a general word (e.g. "fridges", "LG") give every matching id, up to 20. Empty if nothing matches.'},
-    query: S_('The product words he used, cleaned up, in Latin letters if possible (e.g. "frigo LG").')
+    query: S_('The product words in Latin letters, French spelling (e.g. "frigo LG").')
   }),
   fn('low_stock', 'Products that are running out / need to be reordered.'),
   fn('customer', 'How much one customer owes, his unpaid invoices and last payment.', {
@@ -35,7 +35,7 @@ export const TOOLS = [
   fn('record_sale', 'He SOLD something and wants it recorded ("بعت…", "j\'ai vendu…", "sajjel bay3"). Use only what he said; never invent prices or payments.', {
     items: {type: 'ARRAY', description: 'One entry per product sold.', items: {type: 'OBJECT', properties: {
       product_id: S_('Id from the PRODUCTS list; empty if no product matches.'),
-      product_query: S_('The product words he used (e.g. "frigo Samsung RT-38").'),
+      product_query: S_('The product words in Latin letters, French spelling (e.g. "frigo Samsung RT-38", never Arabic script).'),
       qty: {type: 'NUMBER', description: 'How many.'},
       unit_price: {type: 'NUMBER', description: 'Price of ONE unit in GNF, only if he said it.'},
       line_total: {type: 'NUMBER', description: 'Price for the whole quantity in GNF, if he said a total instead of a unit price.'},
@@ -43,7 +43,7 @@ export const TOOLS = [
       cost_account_id: S_('Only for special-order products: id from ACCOUNTS he paid the market from.')
     }, required: ['qty']}},
     customer_id: S_('Id from the CUSTOMERS list if the buyer is a known customer.'),
-    customer_name: S_('The buyer\'s name as he said it, if any (also for a new customer).'),
+    customer_name: S_('The buyer\'s name in Latin letters with French spelling (e.g. "Mamadou Bah", never Arabic script), if he said one (also for a new customer).'),
     paid_in_full: {type: 'BOOLEAN', description: 'True if the customer paid everything, or if he said nothing about payment.'},
     paid_amount: {type: 'NUMBER', description: 'Amount paid now in GNF when it is not everything: 0 for "دين / à crédit / ما دفع", or the advance he names.'},
     account_id: S_('Id from ACCOUNTS where the money went (Cash box unless he names Orange Money, MTN, bank…).'),
@@ -59,7 +59,7 @@ export const TOOLS = [
     date: S_('YYYY-MM-DD if not today.'), note: S_('What it was for, in his words.')
   }, ['amount']),
   fn('record_payment', 'A CUSTOMER PAID money he owed (or paid in advance) and he wants it recorded.', {
-    customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said.'),
+    customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name in Latin letters, French spelling.'),
     amount: {type: 'NUMBER', description: 'Amount in GNF.'},
     account_id: S_('Id from ACCOUNTS where the money went (Cash box unless he says otherwise).'),
     date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
@@ -89,6 +89,7 @@ export function systemPrompt(S, today = todayStr()){
 Work out what he is asking and call exactly ONE function. Never invent numbers: the functions compute everything from the shop's records.
 Today is ${days[new Date(today + 'T12:00:00Z').getUTCDay()]} ${today}. Money is in Guinean francs (GNF).
 Lebanese/French hints: "قدّيش/addesh/combien" = how much; "بعنا/bi3na" = we sold; "ربحنا" = we earned (profit); "مبارح" = yesterday; "هالشهر" = this month; "باقي/reste" = left in stock; "عليه/دين/crédit" = owes; "برّاد/فريجيدير/frigo/réfrigérateur" = fridge; "غسّالة/machine à laver" = washing machine; "مكيّف/clim/climatiseur" = air conditioner; "حنفيّة/robinet" = tap; "تلفزيون/télé" = TV.
+Writing rule: names of people, products, brands and accounts are always in Latin letters with French spelling, and numbers are always digits, even when he speaks Arabic.
 Match products, customers, suppliers and accounts against the lists below by meaning and sound (spellings differ between Arabic and French; brands like سامسونغ = Samsung, ال جي = LG) and pass their ids.
 To RECORD something, use record_sale, record_expense, record_payment or record_delivery; anything else he wants to change goes to record_request. The owner confirms every record before it is saved, so fill only what he said.
 Numbers: "مليون / million" = 1 000 000, "ألف / mille" = 1 000, "مليون ونص" = 1 500 000, "تلات ملايين" = 3 000 000. Prices and amounts are always in GNF.
