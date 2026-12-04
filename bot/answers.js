@@ -128,6 +128,38 @@ function search(obj, ids, q, fields){
 }
 const prodName = p => [p.name, p.brand, p.sku].filter(Boolean).join(' · ');
 
+/* ----- the detailed report: each invoice with its profit, lines to check, money in and out ----- */
+const DET = {
+  ar: {inv: 'الفواتير', voided: n => `${n} فاتورة ملغاة`, check: 'لازم تتشيّك', loss: 'انباعت بخسارة', low: 'ربح أقل من 5%', nocost: 'ما في كلفة مسجّلة، الربح مش صحيح', credit: 'انباع بالدين', debts: 'ديون قديمة انقبضت', exp: 'المصاريف', onCredit: 'دين', more: n => `… و${n} فواتير كمان (التفاصيل بالتطبيق: Reports)`},
+  fr: {inv: 'Factures', voided: n => `${n} facture${n > 1 ? 's' : ''} annulée${n > 1 ? 's' : ''}`, check: 'À vérifier', loss: 'vendu à perte', low: 'marge sous 5 %', nocost: 'aucun coût enregistré, bénéfice faux', credit: 'Vendu à crédit', debts: 'Anciennes dettes encaissées', exp: 'Dépenses', onCredit: 'crédit', more: n => `… et ${n} autres factures (détail dans l’application : Reports)`},
+  en: {inv: 'Invoices', voided: n => `${n} voided invoice${n > 1 ? 's' : ''}`, check: 'To check', loss: 'sold at a loss', low: 'margin under 5%', nocost: 'no cost recorded, profit overstated', credit: 'Sold on credit', debts: 'Old debts collected', exp: 'Expenses', onCredit: 'credit', more: n => `… and ${n} more invoices (details in the app: Reports)`}
+};
+function reportDetail(S, D, core, pr, lang){
+  const t = DET[lang] || DET.ar, out = [], flags = [];
+  const sales = D.sales.filter(s => pr.pred(s.date)), live = sales.filter(s => !s.void).reverse(), voids = sales.filter(s => s.void);
+  if (live.length){
+    out.push(`🧾 <b>${t.inv}</b>`);
+    for (const s of live.slice(0, 15)){
+      const sh = s.subtotal > 0 ? s.total / s.subtotal : 1, profit = s.total - s.cogs, left = Math.max(0, s.total - (s.paid || 0));
+      const items = s.items.map(i => {
+        const rev = i.qty * i.price * sh, cost = i.qty * (+i.cost || 0);
+        const f = !(+i.cost > 0) && rev > 0 ? ['⚠️', t.nocost] : rev - cost < -0.5 ? ['🔴', t.loss] : rev > 0 && (rev - cost) / rev < 0.05 ? ['🟠', t.low] : null;
+        if (f) flags.push(`${f[0]} ${esc(i.name)} (${invNoS(s)}): ${f[1]}`);
+        return `${f ? f[0] + ' ' : ''}${esc(i.name)} × ${qty(i.qty)}`;
+      }).join(', ');
+      out.push(`• ${invNoS(s)} · ${esc(core.custName(s))} · ${items}\n   ${gnf(s.total)} → <b>${gnf(profit)}</b>${s.total > 0 ? ` (${Math.round(profit / s.total * 1000) / 10}%)` : ''}${left > 0.5 ? ` · ${t.onCredit} ${gnf(left)}` : ''}`);
+    }
+    if (live.length > 15) out.push(t.more(live.length - 15));
+  }
+  if (voids.length) out.push(`🚫 ${t.voided(voids.length)}: ${voids.slice(0, 6).map(s => invNoS(s)).join(', ')}`);
+  if (flags.length) out.push('', `⚠️ <b>${t.check}</b>`, ...flags.slice(0, 10));
+  const credit = sum(live, s => Math.max(0, s.total - (s.paid || 0))), pays = D.payments.filter(p => !p.void && pr.pred(p.date));
+  const ex = [...D.expenses, ...(D.extraCosts || [])].filter(e => !e.void && pr.pred(e.date));
+  out.push('', `${t.credit}: ${gnf(credit)} · ${t.debts}: ${gnf(sum(pays, p => p.amount))}`);
+  if (ex.length) out.push(`${t.exp}: ${ex.slice(0, 8).map(e => `${esc(catFr(e.category || '—'))} ${gnf(e.amount)}`).join(' · ')}`);
+  return out;
+}
+
 /* ----- the answers ----- */
 export function answer(fn, args, ctx){
   const {S, D, core, today} = ctx, w = words(args.lang), out = [];
@@ -137,7 +169,8 @@ export function answer(fn, args, ctx){
       const pr = period(args, today), st = core.periodStats(D, x => pr.pred(x));
       out.push(`📊 <b>${esc(periodTitle(pr, w))}</b>`);
       if (!st.count && !st.expenses) { out.push(w.noSales + '.'); break; }
-      out.push(`${w.sales}: <b>${gnf(st.revenue)} GNF</b> (${w.invoices(st.count)})`, `${w.cogs}: ${gnf(st.cogs)}`, `${w.gross}: <b>${gnf(st.gross)}</b>`, `${w.expenses}: ${gnf(st.expenses)}`, `${w.net}: <b>${gnf(st.net)} GNF</b>`, `${w.cashIn}: ${gnf(st.cashIn)} GNF`);
+      out.push(`${w.sales}: <b>${gnf(st.revenue)} GNF</b> (${w.invoices(st.count)})`, `${w.cogs}: ${gnf(st.cogs)}`, `${w.gross}: <b>${gnf(st.gross)}</b>${st.revenue > 0 ? ` (${Math.round(st.gross / st.revenue * 1000) / 10}%)` : ''}`, `${w.expenses}: ${gnf(st.expenses)}`, `${w.net}: <b>${gnf(st.net)} GNF</b>`, `${w.cashIn}: ${gnf(st.cashIn)} GNF`);
+      if (args.detailed) out.push('', ...reportDetail(S, D, core, pr, args.lang));
       break;
     }
     case 'best_sellers': {

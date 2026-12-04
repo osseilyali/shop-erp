@@ -24,7 +24,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-04 · 14';
+const BOT_VERSION = '2026-12-04 · 15';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -49,6 +49,7 @@ const HELP = {
 • «صرّفت 500 دولار بـ 8700» أو «وصل الكونتينر MSKU»
 • «زيد منتج جديد: مكيّف Hisense بـ 4 ملايين ونص، عنّا 3» أو «غيّر سعر Frigo LG لـ 3 ملايين»
 • «عدّيت الحنفيات، في 40» أو «انكسر برّاد Samsung»
+📊 «تقرير اليوم بالتفصيل»: كل فاتورة وربحها والبنود اللي لازم تتشيّك.
 📎 ابعت صورة أو PDF (وصل، facture مورّد…) وبحطّها على الـ facture أو الشراء. «ابعتلي facture كريم» أو «bon de livraison كريم» بيوصلك PDF تبعتو عالواتساب.
 قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
@@ -67,6 +68,7 @@ Et vous pouvez enregistrer :
 • « J’ai changé 500 dollars à 8 700 » ou « Le conteneur MSKU est arrivé »
 • « Nouveau produit : climatiseur Hisense à 4,5 millions, on en a 3 » ou « Le frigo LG passe à 3 millions »
 • « J’ai compté les robinets, il y en a 40 » ou « Un frigo Samsung est cassé »
+📊 « Le rapport du jour en détail » : chaque facture, son bénéfice et les lignes à vérifier.
 📎 Envoyez une photo ou un PDF (reçu, facture fournisseur…) : je le range avec la facture ou l’achat. « Envoie-moi la facture de Karim » ou « le bon de livraison » : vous recevez le PDF à transférer sur WhatsApp.
 Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };

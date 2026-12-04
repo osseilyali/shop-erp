@@ -19,7 +19,7 @@ const EDITS = {edits_card: {type: 'BOOLEAN', description: 'true when this messag
 const fn = (name, description, props = {}, required = []) => ({name, description, parameters: {type: 'OBJECT', properties: {...props, ...(RECORDS.includes(name) ? EDITS : {}), ...COMMON}, required: [...required, 'heard', 'lang']}});
 
 export const TOOLS = [
-  fn('report', 'Sales, cost, gross profit, expenses and net profit for a period ("how much did we sell / earn today, this month…").', PERIOD, ['period']),
+  fn('report', 'Sales, cost, gross profit, expenses and net profit for a period ("how much did we sell / earn today, this month…"). With detailed: every invoice with its profit, lines to check, money of the day.', {...PERIOD, detailed: {type: 'BOOLEAN', description: 'True when he asks for details ("بالتفصيل", "en détail", "each invoice", "شو بعنا وقدّيش ربحنا بكل فاتورة").'}}, ['period']),
   fn('best_sellers', 'Which products sold the most in a period.', PERIOD, ['period']),
   fn('expenses', 'What was spent (expenses by category) in a period.', PERIOD, ['period']),
   fn('stock', 'How many of a product are in stock, its price or cost. Use for "how many … are left", "do we have …".', {

@@ -17,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-12-04 · 24';
+const APP_VERSION = '2026-12-04 · 25';
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 const DEFAULT_ACCOUNTS = [
   {id:'cash', name:'Cash box', type:'cash', currency:'GNF'},
@@ -841,22 +841,102 @@ const repDay = per => per === 'd:today' ? todayStr() : per === 'd:yesterday' ? d
 // One pass over the month: invoices, sales, cost, expenses and profit for every day up to today, newest first.
 function dailyRows(month){
   const T = todayStr(), acc = {};
-  const R = d => acc[d] || (acc[d] = {n: 0, rev: 0, cogs: 0, ex: 0});
-  for (const x of D.sales) if (!x.void && x.date && x.date.startsWith(month)){ const r = R(x.date); r.n++; r.rev += x.total; r.cogs += x.cogs; }
+  const R = d => acc[d] || (acc[d] = {n: 0, rev: 0, cogs: 0, ex: 0, cash: 0, credit: 0});
+  for (const x of D.sales) if (!x.void && x.date && x.date.startsWith(month)){ const r = R(x.date); r.n++; r.rev += x.total; r.cogs += x.cogs; r.cash += x.paid || 0; r.credit += Math.max(0, x.total - (x.paid || 0)); }
+  for (const p of D.payments) if (!p.void && p.date && p.date.startsWith(month)) R(p.date).cash += p.amount;
   for (const e of [...D.expenses, ...D.extraCosts]) if (!e.void && e.date && e.date.startsWith(month)) R(e.date).ex += e.amount;
   const [yy, mm] = month.split('-').map(Number), last = month === T.slice(0, 7) ? +T.slice(8) : new Date(yy, mm, 0).getDate();
   const out = [];
-  for (let d = last; d >= 1; d--){ const k = `${month}-${String(d).padStart(2, '0')}`, r = acc[k] || {n: 0, rev: 0, cogs: 0, ex: 0}; out.push([k, {...r, gross: r.rev - r.cogs, net: r.rev - r.cogs - r.ex}]); }
+  for (let d = last; d >= 1; d--){ const k = `${month}-${String(d).padStart(2, '0')}`, r = acc[k] || {n: 0, rev: 0, cogs: 0, ex: 0, cash: 0, credit: 0}; out.push([k, {...r, gross: r.rev - r.cogs, net: r.rev - r.cogs - r.ex}]); }
   return out;
 }
 function dailyPanel(month, sel){
   const all = dailyRows(month), T = todayStr(), rows = all.filter(([d, r]) => r.n || r.ex || d === T || d === sel), quiet = all.length - rows.length;
-  const tot = rows.reduce((a, [, r]) => ({n: a.n + r.n, rev: a.rev + r.rev, gross: a.gross + r.gross, ex: a.ex + r.ex, net: a.net + r.net}), {n: 0, rev: 0, gross: 0, ex: 0, net: 0});
+  const tot = rows.reduce((a, [, r]) => ({n: a.n + r.n, rev: a.rev + r.rev, gross: a.gross + r.gross, ex: a.ex + r.ex, net: a.net + r.net, cash: a.cash + r.cash, credit: a.credit + r.credit}), {n: 0, rev: 0, gross: 0, ex: 0, net: 0, cash: 0, credit: 0});
+  const mg = r => r.rev > 0 ? `<td class="n hide-sm${r.gross < 0 ? ' neg' : ''}">${pct(r.gross / r.rev)}</td>` : '<td class="n faint hide-sm">—</td>';
   const cell = (v, cls = '') => v ? `<td class="n ${cls}${v < 0 ? ' neg' : ''}">${money(v)}</td>` : `<td class="n faint ${cls}">—</td>`;
   return `<section class="panel"><div class="panel-h"><h2>Day by day · ${esc(mlabel(month))}</h2><span class="sub">Tap a day to see its details${quiet ? ` · ${quiet} day${quiet === 1 ? '' : 's'} with no sales or expenses not shown` : ''}</span></div>
-  <div class="scroll"><table class="tbl daily"><thead><tr><th>Day</th><th class="n hide-sm">Invoices</th><th class="n">Sales</th><th class="n">Gross profit</th><th class="n hide-sm">Expenses</th><th class="n">Net profit</th></tr></thead><tbody>
-  ${rows.map(([d, r]) => `<tr tabindex="0" class="click${d === sel ? ' on' : ''}${r.n || r.ex ? '' : ' quiet'}" data-act="repPick" data-v="${dayPer(d)}"><td><b>${dayName(d)} ${+d.slice(8)}</b>${d === T ? ' <span class="pill accent">Today</span>' : ''}</td><td class="n hide-sm">${r.n || '<span class="faint">—</span>'}</td>${cell(r.rev)}${cell(r.gross)}${cell(r.ex, 'hide-sm')}${cell(r.net)}</tr>`).join('')}
-  </tbody><tfoot><tr><td>${esc(mlabel(month))}</td><td class="n hide-sm">${tot.n}</td><td class="n">${money(tot.rev)}</td><td class="n">${money(tot.gross)}</td><td class="n hide-sm">${money(tot.ex)}</td><td class="n${tot.net < 0 ? ' neg' : ''}">${money(tot.net)}</td></tr></tfoot></table></div></section>`;
+  <div class="scroll"><table class="tbl daily"><thead><tr><th>Day</th><th class="n hide-sm">Invoices</th><th class="n">Sales</th><th class="n">Gross profit</th><th class="n hide-sm">Margin</th><th class="n hide-sm">Expenses</th><th class="n">Net profit</th><th class="n hide-sm">Cash in</th><th class="n hide-sm">On credit</th></tr></thead><tbody>
+  ${rows.map(([d, r]) => `<tr tabindex="0" class="click${d === sel ? ' on' : ''}${r.n || r.ex ? '' : ' quiet'}" data-act="repPick" data-v="${dayPer(d)}"><td><b>${dayName(d)} ${+d.slice(8)}</b>${d === T ? ' <span class="pill accent">Today</span>' : ''}</td><td class="n hide-sm">${r.n || '<span class="faint">—</span>'}</td>${cell(r.rev)}${cell(r.gross)}${mg(r)}${cell(r.ex, 'hide-sm')}${cell(r.net)}${cell(r.cash, 'hide-sm')}${cell(r.credit, 'hide-sm')}</tr>`).join('')}
+  </tbody><tfoot><tr><td>${esc(mlabel(month))}</td><td class="n hide-sm">${tot.n}</td><td class="n">${money(tot.rev)}</td><td class="n">${money(tot.gross)}</td>${mg(tot)}<td class="n hide-sm">${money(tot.ex)}</td><td class="n${tot.net < 0 ? ' neg' : ''}">${money(tot.net)}</td><td class="n hide-sm">${money(tot.cash)}</td><td class="n hide-sm">${money(tot.credit)}</td></tr></tfoot></table></div></section>`;
+}
+/* ----- one day in detail: every invoice and what it earned, lines to check, the money of the day ----- */
+const LOW_MARGIN = 0.05;
+// a line's warning: sold at a loss, very low margin, or no cost recorded (profit overstated)
+function lineFlag(i, sh){
+  const rev = i.qty * i.price * sh, cost = i.qty * (+i.cost || 0);
+  if (!(+i.cost > 0) && rev > 0) return {k: 'nocost', icon: '⚠️', cls: 'warn', text: 'No cost recorded: profit overstated'};
+  if (rev - cost < -0.5) return {k: 'loss', icon: '🔴', cls: 'bad', text: 'Sold at a loss'};
+  if (rev > 0 && (rev - cost) / rev < LOW_MARGIN) return {k: 'low', icon: '🟠', cls: 'warn', text: `Margin under ${pct(LOW_MARGIN)}`};
+  return null;
+}
+function dayData(day){
+  const sales = D.sales.filter(s => s.date === day), live = sales.filter(s => !s.void), voids = sales.filter(s => s.void);
+  const st = periodStats(d => d === day);
+  const rows = live.map(s => {
+    const sh = s.subtotal > 0 ? s.total / s.subtotal : 1;
+    const lines = s.items.map(i => ({i, rev: i.qty * i.price * sh, cost: i.qty * (+i.cost || 0), flag: lineFlag(i, sh)}));
+    return {s, lines, rev: s.total, cost: s.cogs, profit: s.total - s.cogs, credit: Math.max(0, s.total - (s.paid || 0))};
+  }).sort((a, b) => String(a.s.at || '').localeCompare(String(b.s.at || '')) || (a.s.no || 0) - (b.s.no || 0));
+  const flags = []; rows.forEach(r => r.lines.forEach(l => { if (l.flag) flags.push({s: r.s, ...l}); }));
+  // money: each account's movements of the day, from the same ledger as Money accounts
+  const accs = Object.entries(D.acc).map(([id, x]) => {
+    const today = x.rows.filter(r => r.date === day), after = sum(x.rows.filter(r => r.date > day), r => r.amt);
+    const end = x.bal - after, inn = sum(today.filter(r => r.amt > 0), r => r.amt), out = -sum(today.filter(r => r.amt < 0), r => r.amt);
+    return {id, cur: x.cur, name: (S.accounts[id] || {}).name || '?', hidden: (S.accounts[id] || {}).active === false, start: end - inn + out, inn, out, end, rows: today};
+  }).filter(a => a.rows.length || (!a.hidden && a.cur === 'GNF' && a.end));
+  const pays = D.payments.filter(p => !p.void && p.date === day);
+  const supOut = []; for (const a of accs) for (const r of a.rows) if (r.kind === 'sup') supOut.push({...r, acc: a.name, cur: a.cur});
+  const trs = []; for (const a of accs) for (const r of a.rows) if (r.kind === 'tr' && r.amt < 0) trs.push({...r, acc: a.name, cur: a.cur});
+  return {day, st, rows, voids, flags, accs, pays, supOut, trs, cashSales: sum(live, s => s.paid || 0), cashDebts: sum(pays, p => p.amount), credit: sum(rows, r => r.credit), ex: [...D.expenses, ...D.extraCosts].filter(e => !e.void && e.date === day)};
+}
+// compared with the day before and with the average day of the month (days with sales)
+function dayCompare(day, st){
+  const y = periodStats(d => d === dayShift(day, -1)), m = day.slice(0, 7), days = dailyRows(m).filter(([d, r]) => r.n && d !== day);
+  const avgRev = days.length ? sum(days, ([, r]) => r.rev) / days.length : 0, avgGross = days.length ? sum(days, ([, r]) => r.gross) / days.length : 0;
+  const ch = (v, ref) => { if (!ref) return '<span class="faint">—</span>'; const d = (v - ref) / Math.abs(ref); return `<b class="${d < 0 ? 'neg' : 'pos'}">${d >= 0 ? '↑' : '↓'} ${pct(Math.abs(d))}</b>`; };
+  return `<p class="cmp sub">Compared with ${dayName(dayShift(day, -1))} ${fdateShort(dayShift(day, -1))}: sales ${ch(st.revenue, y.revenue)}, gross profit ${ch(st.gross, y.gross)}${days.length ? ` · with the average day of ${esc(mlabel(m))} (${money(avgRev)} sales, ${money(avgGross)} profit): sales ${ch(st.revenue, avgRev)}, profit ${ch(st.gross, avgGross)}` : ''}</p>`;
+}
+const saleWho = s => s.by ? staffName(s.by) : '';
+const salePaid = s => { const a = (s.accountId && S.accounts[s.accountId]) ? S.accounts[s.accountId].name : (s.method || 'Cash'); const left = Math.max(0, s.total - (s.paid || 0)); return left < 0.5 ? `${esc(a)}, in full` : s.paid > 0 ? `${money(s.paid)} ${esc(a)} · <b>${money(left)} on credit</b>` : `<b>All on credit</b>`; };
+function dayDetail(day){
+  const x = dayData(day);
+  const inv = x.rows.length ? `<div class="scroll"><table class="tbl dayinv"><thead><tr><th>Invoice</th><th>Items</th><th class="n">Sale</th><th class="n hide-sm">Cost</th><th class="n">Profit</th><th class="n hide-sm">Margin</th><th class="hide-sm">Paid</th></tr></thead><tbody>
+    ${x.rows.map(r => `<tr tabindex="0" class="click" data-act="openSale" data-id="${r.s.id}"><td><b>${esc(invNoS(r.s))}</b><span class="sub">${esc(custName(r.s))}${saleWho(r.s) ? ' · ' + esc(saleWho(r.s)) : ''}</span></td>
+      <td>${r.lines.map(l => `<div class="dl">${l.flag ? `<span title="${esc(l.flag.text)}">${l.flag.icon}</span> ` : ''}${esc(l.i.name)} × ${qtyFmt(l.i.qty)}<span class="sub">${money(l.i.price)} each · cost ${+l.i.cost > 0 ? money(l.i.cost) : '—'}</span></div>`).join('')}</td>
+      <td class="n">${money(r.rev)}</td><td class="n hide-sm">${money(r.cost)}</td><td class="n${r.profit < 0 ? ' neg' : ''}">${money(r.profit)}</td><td class="n hide-sm${r.profit < 0 ? ' neg' : ''}">${r.rev > 0 ? pct(r.profit / r.rev) : '—'}</td><td class="hide-sm">${salePaid(r.s)}</td></tr>`).join('')}
+    ${x.voids.map(s => `<tr tabindex="0" class="click quiet" data-act="openSale" data-id="${s.id}"><td>${esc(invNoS(s))} <span class="pill">Void</span><span class="sub">${esc(custName(s))}</span></td><td>${s.items.map(i => `${esc(i.name)} × ${qtyFmt(i.qty)}`).join(', ')}<span class="sub">Voided${s.voidBy ? ' by ' + esc(staffName(s.voidBy)) : ''}${s.voidAt ? ' · ' + esc(String(s.voidAt).slice(11, 16)) : ''}</span></td><td class="n">${money(s.total)}</td><td class="hide-sm"></td><td class="n faint">—</td><td class="hide-sm"></td><td class="hide-sm"></td></tr>`).join('')}
+    </tbody></table></div>` : (x.voids.length ? `<p class="sub">Only voided invoices this day.</p>` : emptyBox('No sale this day', ''));
+  const check = x.flags.length ? `<section class="panel warnpanel"><div class="panel-h"><h2>Lines to check</h2><span class="sub">${x.flags.length} line${x.flags.length > 1 ? 's' : ''}</span></div><div class="list">${x.flags.map(f => `<button type="button" class="li" data-act="${f.i.productId && S.products[f.i.productId] ? 'openProduct' : 'openSale'}" data-id="${f.i.productId && S.products[f.i.productId] ? f.i.productId : f.s.id}"><span class="nm"><b>${f.flag.icon} ${esc(f.i.name)}</b><span class="sub">${esc(f.flag.text)} · ${esc(invNoS(f.s))} · sold ${money(f.i.price)}, cost ${+f.i.cost > 0 ? money(f.i.cost) : '—'}</span></span><span class="amt"><span class="pill ${f.flag.cls}">${money(f.rev - f.cost)}</span></span></button>`).join('')}</div><p class="hint pad">Tap a line to open the product: a wrong cost is corrected with ✏️ under “Where the cost comes from”.</p></section>` : '';
+  const fa = (v, cur) => fmtAcc(v, cur);
+  const money_ = `<section class="panel"><div class="panel-h"><h2>Money of the day</h2><span class="sub">Profit is not cash: this is what really came in and went out</span></div><div class="panel-b">
+    <div class="moneyday">
+      <div><span class="sub">Paid for today’s sales</span><b>${money(x.cashSales)}</b></div>
+      <div><span class="sub">Old debts collected</span><b>${money(x.cashDebts)}</b></div>
+      <div><span class="sub">Sold on credit today</span><b class="${x.credit ? 'neg' : ''}">${money(x.credit)}</b></div>
+      <div><span class="sub">Expenses</span><b>${money(sum(x.ex, e => e.amount))}</b></div>
+    </div>
+    ${x.accs.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Account</th><th class="n">Start of day</th><th class="n">In</th><th class="n">Out</th><th class="n">End of day</th></tr></thead><tbody>${x.accs.map(a => `<tr tabindex="0" class="click" data-act="openAccount" data-id="${a.id}"><td><b>${esc(a.name)}</b></td><td class="n">${fa(a.start, a.cur)}</td><td class="n">${a.inn ? fa(a.inn, a.cur) : '<span class="faint">—</span>'}</td><td class="n">${a.out ? fa(a.out, a.cur) : '<span class="faint">—</span>'}</td><td class="n"><b>${fa(a.end, a.cur)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${x.pays.length ? `<h3 class="mini">Old debts collected</h3><div class="scroll"><table class="tbl"><tbody>${x.pays.map(p => `<tr><td>${esc((S.customers[p.customerId] || {}).name || '—')}<span class="sub">${esc(p.method || '')}</span></td><td class="n">${money(p.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${x.ex.length ? `<h3 class="mini">Expenses</h3><div class="scroll"><table class="tbl"><tbody>${x.ex.map(e => `<tr><td>${esc(e.category)}<span class="sub">${esc([e.note, e.method].filter(Boolean).join(' · '))}</span></td><td class="n">${money(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${x.supOut.length ? `<h3 class="mini">Paid to suppliers</h3><div class="scroll"><table class="tbl"><tbody>${x.supOut.map(r => `<tr><td>${esc(r.what)}<span class="sub">${esc(r.sub || '')} · ${esc(r.acc)}</span></td><td class="n">${fa(-r.amt, r.cur)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${x.trs.length ? `<h3 class="mini">Transfers</h3><div class="scroll"><table class="tbl"><tbody>${x.trs.map(r => `<tr><td>${esc(r.what)}<span class="sub">from ${esc(r.acc)}${r.sub ? ' · ' + esc(r.sub) : ''}</span></td><td class="n">${fa(-r.amt, r.cur)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div></section>`;
+  return `${check}<section class="panel"><div class="panel-h"><h2>Invoices of ${dayName(day)} ${fdateShort(day)}</h2><span class="sub">${x.rows.length} invoice${x.rows.length === 1 ? '' : 's'}${x.voids.length ? ` · ${x.voids.length} voided` : ''} · tap one to open it</span></div>${inv}</section>${money_}`;
+}
+// the day as a printable page (Print / PDF)
+function daySheet(day){
+  const x = dayData(day), sh = shopInfo(), st = x.st;
+  const row = (a, b, c = '') => `<tr${c ? ` class="${c}"` : ''}><td>${a}</td><td class="r">${b}</td></tr>`;
+  return `<div class="rep-doc"><h1>${esc(sh.shopName)} — Rapport du ${frDate(day)}</h1>
+    <table class="rs">${row('Ventes', money(st.revenue) + ' GNF')}${row('Coût des marchandises', money(st.cogs) + ' GNF')}${row('Bénéfice brut', `${money(st.gross)} GNF (${pct(st.margin)})`, 'b')}${row('Dépenses', money(st.expenses) + ' GNF')}${row('Bénéfice net', money(st.net) + ' GNF', 'b')}${row('Encaissé (ventes du jour + anciennes dettes)', money(x.cashSales + x.cashDebts) + ' GNF')}${row('Vendu à crédit', money(x.credit) + ' GNF')}</table>
+    <h2>Factures</h2><table class="ri"><thead><tr><th>Facture</th><th>Client</th><th>Articles</th><th class="r">Vente</th><th class="r">Coût</th><th class="r">Bénéfice</th></tr></thead><tbody>
+    ${x.rows.map(r => `<tr><td>${esc(invNoS(r.s))}</td><td>${esc(custName(r.s))}</td><td>${r.lines.map(l => `${l.flag ? l.flag.icon + ' ' : ''}${esc(l.i.name)} × ${qtyFmt(l.i.qty)}`).join('<br>')}</td><td class="r">${money(r.rev)}</td><td class="r">${money(r.cost)}</td><td class="r">${money(r.profit)}</td></tr>`).join('')}
+    ${x.voids.map(s => `<tr class="v"><td>${esc(invNoS(s))} (annulée)</td><td>${esc(custName(s))}</td><td>${s.items.map(i => esc(i.name)).join(', ')}</td><td class="r">${money(s.total)}</td><td></td><td></td></tr>`).join('')}</tbody></table>
+    ${x.flags.length ? `<h2>À vérifier</h2><ul>${x.flags.map(f => `<li>${f.flag.icon} ${esc(f.i.name)} (${esc(invNoS(f.s))}) — ${f.flag.k === 'nocost' ? 'aucun coût enregistré' : f.flag.k === 'loss' ? 'vendu à perte' : 'marge très faible'}</li>`).join('')}</ul>` : ''}
+    <h2>Comptes</h2><table class="ri"><thead><tr><th>Compte</th><th class="r">Début</th><th class="r">Entrées</th><th class="r">Sorties</th><th class="r">Fin</th></tr></thead><tbody>${x.accs.map(a => `<tr><td>${esc(a.name)}</td><td class="r">${fmtAcc(a.start, a.cur)}</td><td class="r">${fmtAcc(a.inn, a.cur)}</td><td class="r">${fmtAcc(a.out, a.cur)}</td><td class="r">${fmtAcc(a.end, a.cur)}</td></tr>`).join('')}</tbody></table>
+    ${x.ex.length ? `<h2>Dépenses</h2><table class="ri"><tbody>${x.ex.map(e => `<tr><td>${esc(e.category)}${e.note ? ' — ' + esc(e.note) : ''}</td><td class="r">${money(e.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
+  </div>`;
 }
 VIEWS.reports = function(){
   const T = todayStr(), cur = T.slice(0, 7), y = cur.slice(0, 4);
@@ -888,13 +968,14 @@ VIEWS.reports = function(){
   const methods = Object.entries(byMethod).sort((a, b) => b[1] - a[1]); const mMax = Math.max(1, ...methods.map(m => m[1]));
   const label = (choices.find(c => c[0] === per) || [0, 'Period'])[1];
   return header('Reports', 'Profit & performance') +
-  `<div class="toolbar"><select id="rep-p" class="inp" data-bind="repPeriod" data-rr aria-label="Period">${choices.map(([v, l]) => opt(v, l, v === per)).join('')}</select><input id="rep-day" type="date" class="inp" value="${day}" max="${T}" data-in="repDay" aria-label="Pick a day"><span class="sub">${st.count} invoice${st.count === 1 ? '' : 's'}${day && st.expenses ? ` · ${money(st.expenses)} GNF expenses` : ''}</span></div>
+  `<div class="toolbar"><select id="rep-p" class="inp" data-bind="repPeriod" data-rr aria-label="Period">${choices.map(([v, l]) => opt(v, l, v === per)).join('')}</select><input id="rep-day" type="date" class="inp" value="${day}" max="${T}" data-in="repDay" aria-label="Pick a day"><span class="sub">${st.count} invoice${st.count === 1 ? '' : 's'}${day && st.expenses ? ` · ${money(st.expenses)} GNF expenses` : ''}</span>${day ? `<span class="spacer"></span><button type="button" class="btn sm" data-act="printDay" data-v="${day}">${ic('printer')}Print / PDF</button>` : ''}</div>
   <section class="tiles">
     ${tile('Sales', st.revenue, 'after discounts', '', 'hl')}
     ${tile('Cost of goods sold', st.cogs, 'landed cost of what was sold')}
     ${tile('Gross profit', st.gross, `${pct(st.margin)} margin`, '', st.gross < 0 ? 'neg' : '')}
     ${tile('Net profit', st.net, `gross profit minus ${short(st.expenses)} expenses`, '', st.net < 0 ? 'neg' : 'up')}
   </section>
+  ${day ? dayCompare(day, st) + dayDetail(day) : ''}
   ${month ? dailyPanel(month, day) : ''}
   <section class="panel"><div class="panel-h"><h2>Last 12 months</h2><div class="legend"><span><i style="background:var(--accent)"></i>Sales</span><span><i style="background:var(--good)"></i>Gross profit</span></div></div><div class="panel-b"><div class="scroll">${monthChart()}</div></div></section>
   <div class="grid2">
@@ -2290,6 +2371,7 @@ const ACT = {
     else if (ex) ex.qty = String(r3(num(ex.qty) + 1)); else UI.cart.items.push({productId: id, name: p.name, qty: '1', price: +p.price ? String(p.price) : ''});
     saveDraft(); renderView();
   },
+  printDay: el => printHTML(daySheet(el.dataset.v), `Rapport ${el.dataset.v}`),
   repPick: el => { UI.repPeriod = el.dataset.v; renderView(); const t = document.querySelector('#view .tiles'); if (t && t.getBoundingClientRect().top < 0) t.scrollIntoView({block: 'start', behavior: 'smooth'}); },
   goDeliver: () => { UI.salesDeliver = true; location.hash = '#sales'; },
   salesDeliver: () => { UI.salesDeliver = !UI.salesDeliver; renderView(); },
