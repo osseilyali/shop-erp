@@ -10,7 +10,7 @@ const iso = t => new Date(t).toISOString().slice(0, 10);
 const shift = (d, n) => iso(Date.parse(d + 'T12:00:00Z') + n * DAY);
 const g = n => Math.round(n || 0).toLocaleString('en-US').replace(/,/g, ' ');
 const pc = (a, b) => b ? Math.round((a - b) / Math.abs(b) * 100) : null;
-const prodName = p => [p.name, p.brand, p.sku].filter(Boolean).join(' · ');
+const prodName = p => [p.name, p.brand, p.sku].filter(Boolean).join(' '); // spaces, not ·: one product reads as one name
 
 // everything the brief talks about, as numbers and short lists
 export function briefFacts(S, D, core, today){
@@ -79,42 +79,45 @@ export function short(n){
 const arrow = v => v == null ? '' : ` ${v >= 0 ? '↑' : '↓'}${Math.abs(v)}%`;
 
 const T = {
-  ar: {title: 'ملخّص اليوم', today: 'اليوم', week: 'الأسبوع', month: 'الشهر', sales: 'مبيعات', profit: 'ربح', net: 'صافي', margin: 'هامش',
-    vsY: 'عن مبارح', vsW: 'عن الأسبوع الماضي', vsM: 'عن نفس الأيام بالشهر الماضي', proj: 'إذا كمّلنا هيك، الشهر بيسكّر على', noSale: 'ما في مبيعات اليوم',
-    attention: '⚠️ انتبه', actions: '🎯 اقتراحات لبكرا', fallback: 'الاقتراحات بدون AI اليوم',
-    collect: (a, d) => `اتصل ليدفع ${a}${d ? ` (صرلو ${d} يوم)` : ''}`, reorder: q => `اطلب من جديد: خلص وانباع منو ${q} بآخر 30 يوم`, sleep: v => `واقف بالمخزن بقيمة ${v}: اعمل عرض أو حطّو قدّام`, margin_: m => `راجع السعر: الهامش ${m}% بس`, check: 'صحّح البنود اللي بلا كلفة أو بخسارة (Reports ← اليوم)'},
+  ar: {title: 'ملخّص اليوم', today: 'اليوم', week: 'الأسبوع', month: 'الشهر', sales: 'مبيعات', profit: 'ربح', net: 'صافي', margin: 'الهامش',
+    vsY: 'المقارنة مع مبارح', vsW: 'المقارنة مع الأسبوع الماضي', vsM: 'المقارنة مع نفس الأيام بالشهر الماضي', proj: 'إذا كمّلنا هيك، الشهر بيسكّر على', noSale: 'ما في مبيعات اليوم',
+    attention: '⚠️ انتبه', actions: '🎯 اقتراحات لبكرا', fallback: 'الاقتراحات أوتوماتيكية اليوم، بلا ذكاء اصطناعي',
+    collect: 'اتصل فيهن ليدفعوا، صرلهن أكتر من شهر', reorder: 'اطلب من جديد، خلصوا وعم يتباعوا', sleep: 'واقف بالمخزن، اعمل عرض أو حطّو قدّام', margin_: 'راجع السعر، الربح قليل كتير', check: 'صحّح البنود اللي بلا كلفة أو بخسارة، من صفحة التقارير'},
   fr: {title: 'Le point du jour', today: 'Aujourd’hui', week: 'Semaine', month: 'Mois', sales: 'Ventes', profit: 'Bénéfice', net: 'Net', margin: 'marge',
     vsY: 'vs hier', vsW: 'vs semaine passée', vsM: 'vs mêmes jours du mois passé', proj: 'À ce rythme, le mois finira à', noSale: 'Aucune vente aujourd’hui',
     attention: '⚠️ Attention', actions: '🎯 Actions pour demain', fallback: 'suggestions sans IA aujourd’hui',
-    collect: (a, d) => `Appeler pour encaisser ${a}${d ? ` (${d} jours)` : ''}`, reorder: q => `Recommander : en rupture, ${q} vendus en 30 jours`, sleep: v => `Dort en stock (${v}) : promo ou mise en avant`, margin_: m => `Revoir le prix : marge ${m} %`, check: 'Corriger les lignes sans coût ou à perte (Reports → aujourd’hui)'}
+    collect: 'Appeler pour encaisser (plus d’un mois)', reorder: 'Recommander : en rupture et ça se vend', sleep: 'Dort en stock : promo ou mise en avant', margin_: 'Revoir le prix : marge trop faible', check: 'Corriger les lignes sans coût ou à perte (Reports → aujourd’hui)'}
 };
 T.en = T.fr;
 
 /* Layout. Telegram lays each line out on its own: a line that mixes Arabic words with Latin names and numbers in
    the middle comes out scrambled. So every line here is either Arabic with numbers at the end, or only Latin names
    (on its own line, under the Arabic text it belongs to). */
-const nameLine = names => (names || []).filter(Boolean).length ? `      ${(names || []).filter(Boolean).map(esc).join(' · ')}` : '';
+// one row = one name (product, customer, or a French label) with its own number: a Latin-only line, always in order
+const rowLine = r => r && String(r.label || '').trim() ? `   • ${esc(String(r.label).trim())}${String(r.value ?? '').trim() ? `: ${esc(String(r.value).trim())}` : ''}` : '';
+const rowsOf = x => [...(Array.isArray(x.rows) ? x.rows : []), ...(Array.isArray(x.names) ? x.names.map(n => ({label: n})) : [])].slice(0, 6);
 function numbers(f, t, wd){
+  // each line: an Arabic label, then the numbers at the end (a number in the middle of Arabic words gets moved)
+  const cmp = (v, ref) => ref ? ` (${arrow(pc(v, ref)).trim()})` : '';
   const out = [`☀️ <b>${t.title}</b> · ${+f.date.slice(8)}/${+f.date.slice(5, 7)}`, '']; // digits only: a French day name would mix into the Arabic line
-  out.push(`<b>${t.today}</b>`);
-  if (f.today.invoices){
-    out.push(`${t.sales}: <b>${short(f.today.sales)}</b>${f.yesterday.sales ? `${arrow(pc(f.today.sales, f.yesterday.sales))} ${t.vsY}` : ''}`);
-    out.push(`${t.profit}: <b>${short(f.today.gross)}</b> · ${t.margin} ${f.today.margin}%`, `${t.net}: ${short(f.today.net)}`);
-  } else out.push(t.noSale);
-  out.push('', `<b>${t.week}</b>`, `${t.sales}: <b>${short(f.week.sales)}</b>${f.lastWeekSameDays.sales ? `${arrow(pc(f.week.sales, f.lastWeekSameDays.sales))} ${t.vsW}` : ''}`, `${t.profit}: ${short(f.week.gross)}`);
-  out.push('', `<b>${t.month}</b>`, `${t.sales}: <b>${short(f.monthToDate.sales)}</b>${f.lastMonthSameDays.sales ? `${arrow(pc(f.monthToDate.sales, f.lastMonthSameDays.sales))} ${t.vsM}` : ''}`, `${t.profit}: ${short(f.monthToDate.gross)} · ${t.margin} ${f.monthToDate.margin}%`, `${t.proj}: <b>${short(f.monthProjection)}</b>`);
+  out.push(`<b>${t.today}</b>${f.yesterday.sales ? ` · ${t.vsY}` : ''}`);
+  if (f.today.invoices) out.push(`${t.sales}: <b>${short(f.today.sales)}</b>${cmp(f.today.sales, f.yesterday.sales)}`, `${t.profit}: <b>${short(f.today.gross)}</b>`, `${t.margin}: ${f.today.margin}%`, `${t.net}: ${short(f.today.net)}`);
+  else out.push(t.noSale);
+  out.push('', `<b>${t.week}</b>${f.lastWeekSameDays.sales ? ` · ${t.vsW}` : ''}`, `${t.sales}: <b>${short(f.week.sales)}</b>${cmp(f.week.sales, f.lastWeekSameDays.sales)}`, `${t.profit}: ${short(f.week.gross)}`);
+  out.push('', `<b>${t.month}</b>${f.lastMonthSameDays.sales ? ` · ${t.vsM}` : ''}`, `${t.sales}: <b>${short(f.monthToDate.sales)}</b>${cmp(f.monthToDate.sales, f.lastMonthSameDays.sales)}`, `${t.profit}: ${short(f.monthToDate.gross)}`, `${t.margin}: ${f.monthToDate.margin}%`, `${t.proj}: <b>${short(f.monthProjection)}</b>`);
   return out;
 }
-const items = list => list.flatMap((x, i) => [`${i + 1}. ${esc(x.ar)}`, nameLine(x.names)].filter(Boolean));
+const items = list => list.flatMap((x, i) => [`${i + 1}. ${esc(x.ar)}`, x.why ? `   ${esc(x.why)}` : '', ...rowsOf(x).map(rowLine)].filter(Boolean));
 
 // the brief without the AI: the numbers, and simple rule-based actions
 export function plainBrief(f, lang = 'ar'){
   const t = T[lang] || T.ar, wd = words(lang), out = numbers(f, t, wd), acts = [];
   if (f.todayChecks.length) acts.push({ar: t.check});
-  for (const d of f.overdueOver30.slice(0, 2)) acts.push({ar: t.collect(short(d.owes), d.days), names: [d.name]});
-  for (const p of f.soldOut.filter(p => !p.transit).slice(0, 2)) acts.push({ar: t.reorder(p.sold30), names: [p.name]});
-  for (const p of f.sleeping.slice(0, 1)) acts.push({ar: t.sleep(short(p.value)), names: [p.name]});
-  for (const p of f.lowMargin.slice(0, 1)) acts.push({ar: t.margin_(p.margin), names: [p.name]});
+  const od = f.overdueOver30.slice(0, 3), so = f.soldOut.filter(p => !p.transit).slice(0, 3), sl = f.sleeping.slice(0, 2), lm = f.lowMargin.slice(0, 2);
+  if (od.length) acts.push({ar: t.collect, rows: od.map(d => ({label: d.name, value: `${short(d.owes)}${d.days ? ` · ${d.days} j` : ''}`}))});
+  if (so.length) acts.push({ar: t.reorder, rows: so.map(p => ({label: p.name, value: `${p.sold30} vendus / 30 j`}))});
+  if (sl.length) acts.push({ar: t.sleep, rows: sl.map(p => ({label: p.name, value: short(p.value)}))});
+  if (lm.length) acts.push({ar: t.margin_, rows: lm.map(p => ({label: p.name, value: `marge ${p.margin}%`}))});
   if (acts.length) out.push('', `<b>${t.actions}</b>`, ...items(acts.slice(0, 5)));
   out.push('', `<i>${t.fallback}</i>`);
   return out.join('\n');
@@ -122,21 +125,28 @@ export function plainBrief(f, lang = 'ar'){
 
 // the AI writes the words (what stands out, what to watch, what to do); the numbers and the layout stay ours
 const SYSTEM = `You are the business developer of OSSEILY GROUP, an appliance and plumbing shop in Madina, Conakry (Guinea). Every day at closing time you brief the owner. You receive the day's facts as JSON, computed from the shop's ERP.
-Answer by calling write_brief. Write every "headline" and "ar" text in Lebanese dialect WRITTEN IN ARABIC SCRIPT (حروف عربية), short (one line). NEVER write Arabizi / Arabic in Latin letters (no "itasel", "bokra", "3al"): the owner cannot read it. Do NOT put product names, customer names or any Latin word inside "ar": put those names in "names" instead (exactly as given in the facts). Inside "ar" only Arabic words and digits; amounts short: 9.05M, 850K.
-Example: {"ar": "اتصل فيهن بكرا ليدفعوا 13.09M و 7.7M، الكاش عم يعلق بالدين", "names": ["Karim", "Houssam"]}
-Use ONLY the facts. Never invent a number, a product or a customer. Think like a business developer: protect cash, grow profit (not just sales), push sleeping stock, reorder what sells, collect old debts, fix wrong costs.
+Answer by calling write_brief. The owner reads on a phone, so the layout is strict:
+- "headline", "ar" and "why" are short sentences (at most about 8 words) in Lebanese dialect WRITTEN IN ARABIC SCRIPT (حروف عربية). NEVER Arabizi (no "itasel", "bokra"). NO digits, NO Latin letters, NO names inside them.
+- Every name and every number goes in "rows": one row = one product, customer or supplier (label, exactly as written in the facts) or one French label such as "Fournisseurs", "Ventes semaine", "Stock dormant", "Marge", with its own short value: 13.09M, 850K, 0%, ↑23%, 3 vendus / 30 j. Never put two names in one row.
+Example: {"ar": "اتصل فيهن بكرا ليدفعوا", "why": "الكاش عالق بالدين والموردين بدهم مصاري", "rows": [{"label": "Karim", "value": "13.09M"}, {"label": "Houssam", "value": "7.7M"}, {"label": "Fournisseurs", "value": "44.05M"}]}
 - headline: one sentence on what stands out today (in Arabic, no names).
 - attention: 0 to 4 points that need attention (lines without cost or at a loss, voided invoices, overdue customers, best sellers sold out, deliveries waiting). Empty if nothing.
 - actions: 3 to 5 concrete actions for tomorrow, each tied to a fact (who to call and how much, what to reorder, which stock to promote, which price to review, how to grow a best seller).`;
+const ITEM = {type: 'object', properties: {
+  ar: {type: 'string', description: 'Short sentence, Arabic script only, no digits, no Latin, no names.'},
+  why: {type: 'string', description: 'Optional reason, same rules as ar.'},
+  rows: {type: 'array', description: 'One name or label per row, with its own number.', items: {type: 'object', properties: {label: {type: 'string'}, value: {type: 'string'}}, required: ['label']}}
+}, required: ['ar']};
 const TOOL = {name: 'write_brief', description: 'The words of the daily brief.', input_schema: {type: 'object', properties: {
-  headline: {type: 'string', description: 'One short sentence in Lebanese Arabic, no Latin names.'},
-  attention: {type: 'array', items: {type: 'object', properties: {ar: {type: 'string'}, names: {type: 'array', items: {type: 'string'}}}, required: ['ar']}},
-  actions: {type: 'array', items: {type: 'object', properties: {ar: {type: 'string'}, names: {type: 'array', items: {type: 'string'}}}, required: ['ar']}}
+  headline: {type: 'string', description: 'One short sentence, Arabic script only, no digits, no Latin, no names.'},
+  attention: {type: 'array', items: ITEM},
+  actions: {type: 'array', items: ITEM}
 }, required: ['headline', 'actions']}};
 
 // a text is readable for him when it is written in Arabic letters (names and Latin words go in "names")
-const arabicEnough = t => { const s = String(t || ''), ar = (s.match(/[\u0600-\u06FF]/g) || []).length, la = (s.match(/[A-Za-z]/g) || []).length; return ar > 0 && ar >= la * 3; };
-const allArabic = w => [w.headline, ...(w.attention || []).map(x => x && x.ar), ...(w.actions || []).map(x => x && x.ar)].filter(Boolean).every(arabicEnough);
+// an Arabic sentence reads cleanly only with Arabic letters: no Latin, no digits (those go in rows)
+const arabicLine = t => { const s = String(t || ''); return /[\u0600-\u06FF]/.test(s) && !/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(s); };
+const allArabic = w => [w.headline, ...[...(w.attention || []), ...(w.actions || [])].flatMap(x => x ? [x.ar, x.why] : [])].filter(t => t != null && String(t).trim() !== '').every(arabicLine);
 export async function aiBrief(env, facts, onError = () => {}){
   if (!env.ANTHROPIC_API_KEY){ onError('ANTHROPIC_API_KEY is not set'); return null; }
   const models = [...new Set(['claude-sonnet-5-5', ...claudeModels(env)])];
@@ -157,10 +167,10 @@ export async function aiBrief(env, facts, onError = () => {}){
       const use = await ask(model, first);
       if (allArabic(use.input)) return use.input;
       // written in Latin letters (Arabizi): one more try, told exactly what was wrong
-      onError(`${model}: answer not in Arabic letters, asked again`);
-      const again = await ask(model, [...first, {role: 'assistant', content: [use]}, {role: 'user', content: [{type: 'tool_result', tool_use_id: use.id, content: 'Rejected: some texts are written in Latin letters (Arabizi). The owner reads only Arabic script. Call write_brief again: every headline and "ar" text in Arabic letters only (حروف عربية), names only in "names".', is_error: true}]}]);
+      onError(`${model}: Latin or digits in the Arabic sentences, asked again`);
+      const again = await ask(model, [...first, {role: 'assistant', content: [use]}, {role: 'user', content: [{type: 'tool_result', tool_use_id: use.id, content: 'Rejected: some "headline", "ar" or "why" texts contain Latin letters or digits (or are written in Arabizi). Call write_brief again: those texts in Arabic letters only (حروف عربية), short, with no digits and no names; every name and every number goes in "rows" (one name per row, with its value).', is_error: true}]}]);
       if (allArabic(again.input)) return again.input;
-      onError(`${model}: still not in Arabic letters`);
+      onError(`${model}: still Latin or digits in the Arabic sentences`);
     } catch (e){ onError(e.message); }
   }
   return null;
