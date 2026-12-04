@@ -122,7 +122,8 @@ export function plainBrief(f, lang = 'ar'){
 
 // the AI writes the words (what stands out, what to watch, what to do); the numbers and the layout stay ours
 const SYSTEM = `You are the business developer of OSSEILY GROUP, an appliance and plumbing shop in Madina, Conakry (Guinea). Every day at closing time you brief the owner. You receive the day's facts as JSON, computed from the shop's ERP.
-Answer by calling write_brief. Write every "ar" text in Lebanese Arabic, short (one line). Do NOT put product names, customer names or any Latin words inside "ar": put those names in "names" instead (exactly as given in the facts). Numbers inside "ar" are allowed as digits, written short: 9.05M, 850K.
+Answer by calling write_brief. Write every "headline" and "ar" text in Lebanese dialect WRITTEN IN ARABIC SCRIPT (حروف عربية), short (one line). NEVER write Arabizi / Arabic in Latin letters (no "itasel", "bokra", "3al"): the owner cannot read it. Do NOT put product names, customer names or any Latin word inside "ar": put those names in "names" instead (exactly as given in the facts). Inside "ar" only Arabic words and digits; amounts short: 9.05M, 850K.
+Example: {"ar": "اتصل فيهن بكرا ليدفعوا 13.09M و 7.7M، الكاش عم يعلق بالدين", "names": ["Karim", "Houssam"]}
 Use ONLY the facts. Never invent a number, a product or a customer. Think like a business developer: protect cash, grow profit (not just sales), push sleeping stock, reorder what sells, collect old debts, fix wrong costs.
 - headline: one sentence on what stands out today (in Arabic, no names).
 - attention: 0 to 4 points that need attention (lines without cost or at a loss, voided invoices, overdue customers, best sellers sold out, deliveries waiting). Empty if nothing.
@@ -133,20 +134,32 @@ const TOOL = {name: 'write_brief', description: 'The words of the daily brief.',
   actions: {type: 'array', items: {type: 'object', properties: {ar: {type: 'string'}, names: {type: 'array', items: {type: 'string'}}}, required: ['ar']}}
 }, required: ['headline', 'actions']}};
 
+// a text is readable for him when it is written in Arabic letters (names and Latin words go in "names")
+const arabicEnough = t => { const s = String(t || ''), ar = (s.match(/[\u0600-\u06FF]/g) || []).length, la = (s.match(/[A-Za-z]/g) || []).length; return ar > 0 && ar >= la * 3; };
+const allArabic = w => [w.headline, ...(w.attention || []).map(x => x && x.ar), ...(w.actions || []).map(x => x && x.ar)].filter(Boolean).every(arabicEnough);
 export async function aiBrief(env, facts, onError = () => {}){
   if (!env.ANTHROPIC_API_KEY){ onError('ANTHROPIC_API_KEY is not set'); return null; }
   const models = [...new Set(['claude-sonnet-5-5', ...claudeModels(env)])];
-  for (const model of models){
-    let r, j;
-    try {
-      r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
-        body: JSON.stringify({model, max_tokens: 1200, system: SYSTEM, tools: [TOOL], tool_choice: {type: 'tool', name: 'write_brief'}, messages: [{role: 'user', content: 'Facts of the day (JSON):\n' + JSON.stringify(facts)}]})});
-      j = await r.json().catch(() => null);
-    } catch (e){ onError(`${model}: ${e.message}`); continue; }
-    if (!r.ok){ onError(`${model} ${r.status}: ${(j && j.error && j.error.message) || ''}`.slice(0, 300)); continue; }
+  const ask = async (model, messages) => {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
+      body: JSON.stringify({model, max_tokens: 1200, system: SYSTEM, tools: [TOOL], tool_choice: {type: 'tool', name: 'write_brief'}, messages})});
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`${model} ${r.status}: ${(j && j.error && j.error.message) || ''}`.slice(0, 300));
     const use = ((j && j.content) || []).find(b => b.type === 'tool_use');
-    if (use && use.input && Array.isArray(use.input.actions)) return use.input;
-    onError(`${model}: no brief in the answer`);
+    if (!use || !use.input || !Array.isArray(use.input.actions)) throw new Error(`${model}: no brief in the answer`);
+    return use;
+  };
+  for (const model of models){
+    try {
+      const first = [{role: 'user', content: 'Facts of the day (JSON):\n' + JSON.stringify(facts)}];
+      const use = await ask(model, first);
+      if (allArabic(use.input)) return use.input;
+      // written in Latin letters (Arabizi): one more try, told exactly what was wrong
+      onError(`${model}: answer not in Arabic letters, asked again`);
+      const again = await ask(model, [...first, {role: 'assistant', content: [use]}, {role: 'user', content: [{type: 'tool_result', tool_use_id: use.id, content: 'Rejected: some texts are written in Latin letters (Arabizi). The owner reads only Arabic script. Call write_brief again: every headline and "ar" text in Arabic letters only (حروف عربية), names only in "names".', is_error: true}]}]);
+      if (allArabic(again.input)) return again.input;
+      onError(`${model}: still not in Arabic letters`);
+    } catch (e){ onError(e.message); }
   }
   return null;
 }
