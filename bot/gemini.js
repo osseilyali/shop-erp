@@ -149,7 +149,7 @@ export const TOOLS = [
   fn('change_product', 'He wants to CHANGE a product that exists: its sale price ("غيّر سعر…", "le prix du… passe à…"), cost price, reorder level, name, brand, model or unit.', {
     product_id: S_('Id from the PRODUCTS list.'), candidate_ids: {type: 'ARRAY', items: {type: 'STRING'}, description: 'Ids if several products could be meant.'},
     product_query: S_('The product words in Latin letters, French spelling.'),
-    price: {type: 'NUMBER', description: 'New sale price in GNF.'}, cost: {type: 'NUMBER', description: 'New cost price in GNF.'}, min: {type: 'NUMBER', description: 'New reorder level.'},
+    price: {type: 'NUMBER', description: 'New sale price in GNF.'}, cost: {type: 'NUMBER', description: 'The right cost price in GNF (a cost typed wrong is corrected where it was entered, never averaged).'}, min: {type: 'NUMBER', description: 'New reorder level.'},
     name: S_('New name, only if he renames it.'), brand: S_('New brand, only if he changes it.'), model: S_('New model or code, only if he changes it.'),
     unit: S_('New unit, only if he changes it.', {enum: UNITS})
   }),

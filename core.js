@@ -211,5 +211,30 @@ export function makeCore(S){
     const pays = D.payments.filter(p => !p.void && pred(p.date));
     return {ss, ex, pays, count: ss.length, revenue, cogs, gross, expenses, net: gross - expenses, margin: revenue > 0 ? gross / revenue : 0, cashIn: sum(ss, s => s.paid) + sum(pays, p => p.amount)};
   }
-  return {custName, purchaseCalc, derive, periodStats};
+  /* ----- correcting a cost that was typed wrong -----
+     The cost of stock is the weighted average of what came in (purchases received, opening stock and other
+     increases with a cost). A wrong number is fixed where it was typed: an opening-stock or increase entry
+     gets its unit cost replaced (a purchase is corrected in the purchase). Genuine different prices still average. */
+  // where a product's cost comes from: entries that added stock, newest first
+  function costSources(D, pid){
+    const out = [];
+    for (const [id, p] of Object.entries(S.purchases)) if (p.status === 'received' && D.pc[id]) D.pc[id].lines.forEach(l => { if (l.productId === pid && l.qty > 0) out.push({kind: 'purchase', id, date: p.receivedDate || p.date, qty: l.qty, unit: l.unit, ref: p.ref || '', supplierId: p.supplierId || ''}); });
+    for (const [id, a] of Object.entries(S.adjustments)) if (a.productId === pid && +a.qty > 0) out.push({kind: 'adj', id, date: a.date, qty: +a.qty, unit: +a.unitCost || 0, reason: a.reason || 'Adjustment'});
+    return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+  // what replacing an entry's unit cost changes: the new average, and the sales made since that entry with their old cost
+  function costFixPlan(D, pid, adjId, newCost){
+    const a = S.adjustments[adjId], x = D.prod[pid] || {costQty: 0, costSum: 0, avg: 0};
+    if (!a || a.productId !== pid || !(+a.qty > 0)) return null;
+    const q = +a.qty, old = +a.unitCost || 0, nc = Math.max(0, +newCost || 0);
+    const qty = x.costQty - (old > 0 ? q : 0) + (nc > 0 ? q : 0), total = x.costSum - (old > 0 ? q * old : 0) + (nc > 0 ? q * nc : 0);
+    const avg = qty > 0 ? total / qty : (+(S.products[pid] || {}).cost || 0), newAvg = Math.round(avg * 100) / 100;
+    const sales = [];
+    for (const s of D.sales) if (!s.void && String(s.date) >= String(a.date || '')) s.items.forEach((i, idx) => {
+      if (i.productId !== pid || i.special || Math.abs((+i.cost || 0) - newAvg) < 0.5) return;
+      sales.push({id: s.id, idx, date: s.date, no: s.no, series: s.series, qty: +i.qty || 0, oldCost: +i.cost || 0, newCost: newAvg, customer: custName(s)});
+    });
+    return {adjId, date: a.date, qty: q, reason: a.reason || '', oldCost: old, newCost: nc, oldAvg: x.avg || 0, newAvg, sales};
+  }
+  return {custName, purchaseCalc, derive, periodStats, costSources, costFixPlan};
 }

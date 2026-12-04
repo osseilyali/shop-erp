@@ -41,6 +41,8 @@ const R = {
     specialL: 'طلبية خاصة: ما في مخزن', newLine: (p, pr) => `🆕 بينزاد منتج جديد: ${p}${pr ? ` · سعر البيع ${pr}` : ''}`, nothingToChange: 'شو بدّك تغيّر بالمنتج؟ ما فهمت.',
     belowAvg: a => `⚠️ السعر أقل من الكلفة (${a})`, stockNow: 'بالمخزن هلّق', stockAfter: 'بيصير', countSame: p => `العدد مزبوط: ${esc(p)} ما بدّو تغيير.`, needCount: 'قدّيش العدد؟', needName: 'شو اسم المنتج؟',
     noProductOther: q => `ما في «${esc(q)}» بالمخزن.`, specialNoStock: p => `${esc(p)} طلبية خاصة، ما إلو مخزن.`,
+    costFix: 'تصحيح الكلفة', costFrom: 'الكلفة جاية من', avgL: 'متوسط الكلفة', salesFixed: 'مبيعات بتتصحّح كلفتها', profitChange: 'الربح بيتغيّر', noSalesFix: 'ما في مبيعات بالكلفة الغلط.',
+    whichEntry: 'أيّا إدخال كانت كلفتو غلط؟', costInPurchase: p => `الكلفة جاية من شراء (${esc(p)}). صحّح السعر بالشراء من التطبيق.`,
     saved: no => `✅ تسجّل${no ? ` — facture ${no}` : ''}`, cancelled: '❌ انلغى، ما تسجّل شي.', replaced: '✏️ تعدّلت، شوف البطاقة الجديدة تحت.', nothingWaiting: 'ما في شي ناطر تأكيد.', undone: no => `↩️ تراجعت${no ? ` — facture ${no} annulée` : ''}، ما عاد محسوب.`,
     already: 'هيدا تسجّل من قبل.', expired: 'خلص وقت هالتأكيد، ابعت الرسالة من جديد.', tooLate: 'ما بقى فيك تتراجع من هون، الغيه من التطبيق.', notYours: 'هيدا مش إلك.',
     noProduct: q => `ما في «${esc(q)}» بالمخزن. إذا منتج جديد، قلّي «زيد منتج جديد ${esc(q)} بسعر …» أو سجّل شراؤو، وبعدين ابعتلي البيعة.`, closeProduct: q => `ما في «${esc(q)}» بالظبط. هيدول الأقرب، كبوس على المنتج:`,
@@ -80,6 +82,8 @@ const R = {
     specialL: 'Commande spéciale : pas de stock', newLine: (p, pr) => `🆕 Nouveau produit ajouté : ${p}${pr ? ` · prix de vente ${pr}` : ''}`, nothingToChange: 'Que faut-il changer sur ce produit ? Je n’ai pas compris.',
     belowAvg: a => `⚠️ Prix sous le coût (${a})`, stockNow: 'En stock maintenant', stockAfter: 'devient', countSame: p => `Le compte est juste : rien à changer pour ${esc(p)}.`, needCount: 'Combien ?', needName: 'Quel est le nom du produit ?',
     noProductOther: q => `Pas de « ${esc(q)} » dans le stock.`, specialNoStock: p => `${esc(p)} est une commande spéciale, sans stock.`,
+    costFix: 'Correction du coût', costFrom: 'Le coût vient de', avgL: 'Coût moyen', salesFixed: 'Ventes corrigées', profitChange: 'Le bénéfice change de', noSalesFix: 'Aucune vente faite avec l’ancien coût.',
+    whichEntry: 'Quelle entrée avait le mauvais coût ?', costInPurchase: p => `Le coût vient d’un achat (${esc(p)}). Corrigez le prix dans l’achat, dans l’application.`,
     saved: no => `✅ Enregistré${no ? ` — facture ${no}` : ''}`, cancelled: '❌ Annulé, rien n’a été enregistré.', replaced: '✏️ Modifiée, voir la nouvelle carte en dessous.', nothingWaiting: 'Rien n’attend de confirmation.', undone: no => `↩️ Annulé${no ? ` — facture ${no} annulée` : ''}, plus compté.`,
     already: 'Déjà enregistré.', expired: 'Cette confirmation a expiré, renvoyez le message.', tooLate: 'Trop tard pour annuler ici : annulez-le dans l’application.', notYours: 'Ce n’est pas à vous.',
     noProduct: q => `Pas de « ${esc(q)} » dans le stock. Si c’est un nouveau produit, dites « nouveau produit ${esc(q)} à … » ou enregistrez son achat, puis renvoyez-moi la vente.`, closeProduct: q => `Pas exactement « ${esc(q)} ». Les plus proches, touchez le produit :`,
@@ -119,6 +123,8 @@ R.en = {...R.fr,
   specialL: 'Special order: no stock kept', newLine: (p, pr) => `🆕 New product added: ${p}${pr ? ` · sale price ${pr}` : ''}`, nothingToChange: 'What should change on this product? I didn’t get it.',
   belowAvg: a => `⚠️ Price below cost (${a})`, stockNow: 'In stock now', stockAfter: 'becomes', countSame: p => `The count matches: nothing to change for ${esc(p)}.`, needCount: 'How many?', needName: 'What is the product called?',
   noProductOther: q => `No “${esc(q)}” in stock.`, specialNoStock: p => `${esc(p)} is a special order, with no stock.`,
+  costFix: 'Cost correction', costFrom: 'Cost comes from', avgL: 'Average cost', salesFixed: 'Sales corrected', profitChange: 'Profit changes by', noSalesFix: 'No sale used the old cost.',
+  whichEntry: 'Which entry had the wrong cost?', costInPurchase: p => `The cost comes from a purchase (${esc(p)}). Correct its price in the purchase, in the app.`,
   saved: no => `✅ Saved${no ? ` — invoice ${no}` : ''}`, cancelled: '❌ Cancelled, nothing was saved.', replaced: '✏️ Changed, see the new card below.', nothingWaiting: 'Nothing is waiting for confirmation.', undone: no => `↩️ Undone${no ? ` — invoice ${no} voided` : ''}.`,
   already: 'Already saved.', expired: 'This confirmation expired; send the message again.', tooLate: 'Too late to undo here: void it in the app.', notYours: 'Not yours.',
   noProduct: q => `No “${esc(q)}” in stock. If it is new, say “new product ${esc(q)} at …” or record its purchase, then send me the sale again.`, closeProduct: q => `No exact “${esc(q)}”. The closest ones, tap the product:`,
@@ -437,6 +443,23 @@ export function makeDraft(fn, args, ctx){
       for (const [k, v] of [['name', args.name], ['brand', args.brand], ['sku', args.model]]) if (v != null && String(v).trim() && !same(v, p[k])) ch[k] = k === 'name' ? cap(String(v).trim()).slice(0, 80) : String(v).trim().slice(0, 40);
       if (args.unit && UNITS.includes(args.unit) && args.unit !== (p.unit || 'piece')) ch.unit = args.unit;
       if (!Object.keys(ch).length) return fail(w.nothingToChange);
+      // the cost of stock comes from its entries: a wrong cost is replaced on the entry it was typed on (never averaged)
+      if ('cost' in ch && x.costQty > 0){
+        const srcs = ctx.core.costSources(D, pid), adjs = srcs.filter(e => e.kind === 'adj'), buys = srcs.filter(e => e.kind === 'purchase');
+        let entry = args.entry_id && adjs.find(e => e.id === args.entry_id);
+        if (!entry && adjs.length === 1 && !buys.length) entry = adjs[0];
+        if (!entry && !adjs.length) return fail(w.costInPurchase([buys[0].ref, (S.suppliers[buys[0].supplierId] || {}).name, dayLabel(buys[0].date, wd)].filter(Boolean).join(' · ')));
+        if (!entry) return ask('entry', '', w.whichEntry, adjs.slice(0, 6).map(e => ({label: `${(REASON[lang] || REASON.fr)[e.reason] || e.reason} · ${dayLabel(e.date, wd)} · ${qty(e.qty)} × ${e.unit ? gnf(e.unit) : '—'}`, set: {entry_id: e.id}})));
+        const fx = ctx.core.costFixPlan(D, pid, entry.id, ch.cost);
+        const rest = {...ch}; delete rest.cost;
+        const plan = {productId: pid, fix: fx, changes: rest, before: Object.fromEntries(Object.keys(rest).map(k => [k, p[k] ?? '']))};
+        const delta = sum(fx.sales, y => y.qty * (y.newCost - y.oldCost));
+        const text = [`✏️ <b>${w.costFix}</b> — ${w.confirm}`, `<b>${esc(prodName(p))}</b>`,
+          `${w.costFrom}: ${esc((REASON[lang] || REASON.fr)[fx.reason] || fx.reason)} · ${dayLabel(fx.date, wd)} · ${qty(fx.qty)} × ${gnf(fx.oldCost)} → <b>${gnf(fx.newCost)}</b>`,
+          `${w.avgL}: ${gnf(fx.oldAvg)} → <b>${gnf(fx.newAvg)}</b>`,
+          ...(fx.sales.length ? [`${w.salesFixed}:`, ...fx.sales.slice(0, 8).map(y => `• ${invNo(y.no, y.series)} · ${dayLabel(y.date, wd)} · ${qty(y.qty)} × ${gnf(y.oldCost)} → ${gnf(y.newCost)}`), `${w.profitChange}: <b>${delta > 0 ? '−' : '+'}${gnf(Math.abs(delta))}</b>`] : [w.noSalesFix])].join('\n');
+        return {ok: true, kind: 'cost_fix', lang, plan, text};
+      }
       const next = {...p, ...ch};
       if ('name' in ch || 'brand' in ch || 'sku' in ch){ const dup = findDup(S, next.name, next.brand, next.sku, pid); if (dup) return fail(w.exists(prodName(dup[1]))); }
       const label = {price: w.priceL, cost: w.costL, min: w.minL, name: 'Nom', brand: 'Marque', sku: 'Modèle', unit: w.unitL};
@@ -610,6 +633,25 @@ export function buildWrites(kind, plan, ctx, by){
     undo.push({col: 'products', id: plan.productId, restore: plan.before});
     return {writes, undo, label: ''};
   }
+  if (kind === 'cost_fix'){
+    const f = plan.fix, a = S.adjustments[f.adjId];
+    if (!a || (+a.unitCost || 0) !== f.oldCost) throw new Error('entry changed');
+    writes.push({col: 'adjustments', id: f.adjId, data: {unitCost: f.newCost, costWas: f.oldCost, costFixedAt: at, costFixedBy: by}, paths: [['unitCost'], ['costWas'], ['costFixedAt'], ['costFixedBy']]});
+    undo.push({col: 'adjustments', id: f.adjId, restore: {unitCost: f.oldCost}});
+    const prodCh = {...plan.changes, cost: f.newCost};
+    writes.push({col: 'products', id: plan.productId, data: {...prodCh, editedAt: at}, paths: [...Object.keys(prodCh), 'editedAt'].map(k => [k])});
+    undo.push({col: 'products', id: plan.productId, restore: {...plan.before, cost: +(S.products[plan.productId] || {}).cost || 0}});
+    const bySale = {};
+    for (const y of f.sales) (bySale[y.id] = bySale[y.id] || []).push(y);
+    for (const [sid, ys] of Object.entries(bySale)){
+      const sale = S.sales[sid]; if (!sale || sale.void) continue;
+      const old = (sale.items || []).map(i => ({...i})), items = old.map(i => ({...i}));
+      for (const y of ys){ if (!items[y.idx] || items[y.idx].productId !== plan.productId) throw new Error('sale changed'); items[y.idx] = {...items[y.idx], cost: y.newCost, costWas: items[y.idx].costWas ?? y.oldCost, costFixedAt: at, costFixedBy: by}; }
+      writes.push({col: 'sales', id: sid, data: {items, editedAt: at}, paths: [['items'], ['editedAt']]});
+      undo.push({col: 'sales', id: sid, restore: {items: old}});
+    }
+    return {writes, undo, label: ''};
+  }
   if (kind === 'stock'){
     if (!S.products[plan.productId]) throw new Error('product gone');
     const id = uid();
@@ -666,6 +708,6 @@ export function applyChoice(args, set){
   if (set.invoice_no) a.invoice_no = set.invoice_no;
   if (set.supplier_id){ a.supplier_id = set.supplier_id; delete a.supplier_new; }
   if (set.supplier_new) a.supplier_new = true;
-  for (const k of ['purchase_id', 'from_account_id', 'to_account_id', 'target']) if (set[k]) a[k] = set[k];
+  for (const k of ['purchase_id', 'from_account_id', 'to_account_id', 'target', 'entry_id']) if (set[k]) a[k] = set[k];
   return a;
 }

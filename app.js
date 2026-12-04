@@ -17,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-12-03 · 23';
+const APP_VERSION = '2026-12-04 · 24';
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 const DEFAULT_ACCOUNTS = [
   {id:'cash', name:'Cash box', type:'cash', currency:'GNF'},
@@ -1264,7 +1264,7 @@ function productModal(id, o = {}){
         <div class="field"><label for="pm-unit">Sold by</label><select id="pm-unit" class="inp" data-bind="unit">${opts(UNITS, st.unit)}</select></div>
         <div class="field full"><label class="check" for="pm-special"><input type="checkbox" id="pm-special" data-bind="special" data-in="special"${st.special ? ' checked' : ''}><span><b>Special order</b> — bought at the market for a client, no stock kept</span></label><span class="hint">Each time you sell it you type what you paid and which account paid. Good for “Plomberie – divers”.</span></div>
         ${st.special ? '' : `<div class="field"><label for="pm-price">Sale price (GNF)</label><input id="pm-price" class="inp n" inputmode="decimal" value="${esc(st.price)}" data-bind="price" data-sa placeholder="0"></div>
-        <div class="field"><label for="pm-cost">Cost price (GNF)</label><input id="pm-cost" class="inp n" inputmode="decimal" value="${esc(st.cost)}" data-bind="cost" data-sa placeholder="0"><span class="hint">Used until you record a purchase of it</span></div>
+        <div class="field"><label for="pm-cost">Cost price (GNF)</label><input id="pm-cost" class="inp n" inputmode="decimal" value="${esc(st.cost)}" data-bind="cost" data-sa placeholder="0"><span class="hint">${id && x.costQty > 0 ? 'The cost used comes from the stock entries below: correct a wrong one there' : id ? 'Used until stock comes in with a cost' : 'The opening stock is valued at this cost'}</span></div>
         <div class="field"><label for="pm-min">Reorder when stock reaches</label><input id="pm-min" class="inp n" inputmode="decimal" value="${esc(st.min)}" data-bind="min" placeholder="0"></div>
         ${id ? '' : `<div class="field"><label for="pm-open">Quantity in stock now</label><input id="pm-open" class="inp n" inputmode="decimal" value="${esc(st.openQty)}" data-bind="openQty" placeholder="0"><span class="hint">Recorded as opening stock at the cost price</span></div>`}`}
         <div class="field full"><label for="pm-note">Note</label><input id="pm-note" class="inp" value="${esc(st.note)}" data-bind="note" placeholder="Size, color, warranty…"></div>
@@ -1291,6 +1291,7 @@ function productModal(id, o = {}){
           ${tileRaw('Margin', mg == null ? '—' : pct(mg), `${qtyFmt(x.sold)} sold in total`)}
         </section>
         ${form}
+        ${costSourcesHTML(pid)}
         <div class="sect"><div class="sect-h"><h3>Stock movements</h3><button type="button" class="btn sm" data-act="adjustThis">${ic('adjust')}Adjust stock</button></div>${movements(pid)}</div>`;
     },
     foot: () => st.confirm ? confirmBar('Delete this product?', 'del', 'Delete product') :
@@ -1305,19 +1306,33 @@ function productModal(id, o = {}){
         const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
         const dup = Object.entries(S.products).find(([k, p]) => k !== pid && same(p.name, name) && same(p.sku, st.sku) && same(p.brand, st.brand));
         if (dup) return toast(`“${[name, st.brand.trim(), st.sku.trim()].filter(Boolean).join(' · ')}” already exists${dup[1].active === false ? ' (hidden)' : ''}.`);
+        const open = num(st.openQty);
+        if (!src && open > 0 && !st.special){
+          if (!(cost > 0)) return toast('Type the cost price: the stock you have now is valued at it.');
+          if (price > 0 && cost >= price && !st.costChecked){ st.costChecked = true; return toast(`The cost (${money(cost)}) is not below the sale price (${money(price)}). Check it, then tap Add product again.`); }
+        }
         const base = S.products[pid] || src || {};
         const doc = {name, sku: st.sku.trim(), category: st.category.trim(), brand: st.brand.trim(), unit: st.unit, price: isNaN(price) || st.special ? 0 : price, cost: isNaN(cost) || st.special ? 0 : cost, min: isNaN(min) || st.special ? 0 : min, note: st.note.trim(), special: !!st.special, active: base.active !== false, editedAt: nowIso()};
         if (!src){ doc.createdAt = nowIso(); doc.by = S.email; }
         const ops = [{col:'products', id:pid, data:doc}];
-        const open = num(st.openQty);
         if (!src && open > 0 && !st.special) ops.push({col:'adjustments', id:uid(), merge:false, data:{date: todayStr(), productId: pid, qty: open, unitCost: doc.cost || 0, reason: 'Opening stock', note: '', by: S.email, at: nowIso()}});
-        if (await write(ops, src ? 'Product saved' : 'Product added')){ m.close(); if (o.onSaved) o.onSaved(pid, doc); }
+        // a new cost typed on a product whose cost comes from its stock entries: go to the entry it came from
+        const costChanged = src && !st.special && !isNaN(cost) && cost > 0 && cost !== (+src.cost || 0) && (D.prod[pid] || {}).costQty > 0;
+        if (await write(ops, src ? 'Product saved' : 'Product added')){
+          m.close(); if (o.onSaved) o.onSaved(pid, doc);
+          if (costChanged){
+            const srcs = CORE.costSources(D, pid), adjs = srcs.filter(e => e.kind === 'adj');
+            if (srcs.length === 1 && adjs.length === 1) costFixModal(pid, adjs[0].id, cost);
+            else toast('Saved. The cost used comes from the stock entries: open the product and correct the wrong entry (✏️).');
+          }
+        }
       },
       askDel: () => { st.confirm = true; m.render(); },
       confirmNo: () => { st.confirm = false; m.render(); },
       del: async () => { if (await write([{col:'products', id:pid, data:{deleted:true}}], 'Product deleted')) m.close(); },
       toggleActive: async () => { const cur = S.products[pid] || src; await write([{col:'products', id:pid, data:{active: cur.active === false}}], cur.active === false ? 'Shown in lists again' : 'Hidden from lists'); m.close(); },
-      adjustThis: () => adjustModal(pid)
+      adjustThis: () => adjustModal(pid),
+      fixCost: el => el.dataset.kind === 'purchase' ? purchaseEditor(el.dataset.id) : costFixModal(pid, el.dataset.id)
     },
     ins: { special: () => { if (st.special && st.unit === 'piece') st.unit = 'lot'; else if (!st.special && st.unit === 'lot') st.unit = 'piece'; m.render(); } }
   });
@@ -1336,6 +1351,54 @@ function movements(pid){
   ev.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   if (!ev.length) return `<p class="sub">No movements yet.</p>`;
   return `<div class="scroll"><table class="tbl"><thead><tr><th>Date</th><th>Movement</th><th class="n">Qty</th><th class="n hide-sm">Unit GNF</th></tr></thead><tbody>${ev.slice(0, 30).map(e => `<tr${e.act ? ` tabindex="0" class="click" ${e.act}` : ''}><td>${fdateShort(e.date)}</td><td>${esc(e.what)}${e.transit ? ' <span class="pill warn">In transit</span>' : ''}<span class="sub">${esc(e.sub)}</span></td><td class="n">${e.kept ? `<span class="sub">${qtyFmt(e.kept)} kept</span>` : `${e.transit ? '' : e.qty > 0 ? '+' : ''}${qtyFmt(e.qty)}`}</td><td class="n hide-sm">${e.cost ? money(e.cost) : e.price ? money(e.price) : ''}</td></tr>`).join('')}</tbody></table></div>${ev.length > 30 ? `<p class="hint">Showing the latest 30 of ${ev.length}.</p>` : ''}`;
+}
+
+/* ----- where a product's cost comes from, and correcting a cost typed wrong ----- */
+function costSourcesHTML(pid){
+  const srcs = CORE.costSources(D, pid);
+  if (!srcs.length) return '';
+  const rows = srcs.slice(0, 12).map(e => `<tr><td>${fdateShort(e.date)}</td><td>${e.kind === 'purchase' ? `Purchase${e.ref ? ' ' + esc(e.ref) : ''}<span class="sub">${esc((S.suppliers[e.supplierId] || {}).name || '')}</span>` : esc(e.reason)}</td><td class="n">${qtyFmt(e.qty)} × ${e.unit ? money(e.unit) : '<span class="sub">no cost</span>'}</td><td class="n"><button type="button" class="btn sm ghost" data-act="fixCost" data-kind="${e.kind}" data-id="${e.id}" title="${e.kind === 'purchase' ? 'Open the purchase to correct its price' : 'Correct this cost'}" aria-label="Correct this cost">✏️</button></td></tr>`).join('');
+  return `<div class="sect"><div class="sect-h"><h3>Where the cost comes from</h3></div><p class="sub">The average cost is the average of these entries. Different real prices average out; a cost typed by mistake is corrected on its line (✏️).</p><div class="scroll"><table class="tbl"><tbody>${rows}</tbody></table></div></div>`;
+}
+function costFixModal(pid, adjId, suggested){
+  const a = S.adjustments[adjId]; if (!a) return toast('This stock entry no longer exists.');
+  const st = {cost: suggested ? String(suggested) : (a.unitCost ? String(a.unitCost) : ''), off: {}};
+  const plan = () => { const c = parseNum(st.cost); return isNaN(c) || c <= 0 ? null : CORE.costFixPlan(D, pid, adjId, c); };
+  const m = openModal({
+    state: st, live: true,
+    title: () => 'Correct the cost',
+    body: () => {
+      const p = plan(), cur = S.adjustments[adjId] || a;
+      const sales = p ? p.sales : [];
+      const chosen = sales.filter(x => !st.off[x.id + ':' + x.idx]);
+      const delta = sum(chosen, x => x.qty * (x.newCost - x.oldCost));
+      return `<p><b>${esc(prodLabel(pid))}</b> · ${esc(cur.reason || 'Stock entry')} of ${fdateShort(cur.date)}: ${qtyFmt(+cur.qty)} at ${cur.unitCost ? money(cur.unitCost) : 'no cost'}</p>
+        <div class="form"><div class="field"><label for="cf-cost">Right cost per unit (GNF)</label><input id="cf-cost" class="inp n" inputmode="decimal" value="${esc(st.cost)}" data-bind="cost" data-rr data-sa placeholder="0"></div></div>
+        ${p ? `<p>Average cost: ${money(p.oldAvg)} → <b>${money(p.newAvg)}</b>. New sales will use it.</p>
+        ${sales.length ? `<div class="sect"><div class="sect-h"><h3>Sales made since then with the old cost</h3></div><p class="sub">Tick the ones to correct (their profit changes; the invoice the customer has does not).</p>
+          <div class="scroll"><table class="tbl"><tbody>${sales.map(x => { const k = x.id + ':' + x.idx; return `<tr><td><label class="check"><input type="checkbox" data-in="tick" data-k="${k}"${st.off[k] ? '' : ' checked'}><span>${esc(invNo(x.no, x.series))} · ${fdateShort(x.date)}<span class="sub">${esc(x.customer)}</span></span></label></td><td class="n">${qtyFmt(x.qty)} × ${money(x.oldCost)} → ${money(x.newCost)}</td></tr>`; }).join('')}</tbody></table></div>
+          <p>Profit of the ticked sales: <b class="${delta > 0 ? 'neg' : ''}">${delta > 0 ? '−' : '+'}${money(Math.abs(delta))}</b></p></div>` : '<p class="sub">No sale used the old cost.</p>'}` : '<p class="sub">Type the cost per unit that was really paid.</p>'}`;
+    },
+    foot: () => `<span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-act="save">Correct the cost</button>`,
+    acts: {
+      save: async () => {
+        const p = plan(); if (!p) return toast('Type the right cost per unit.');
+        const at = nowIso(), ops = [{col:'adjustments', id: adjId, data: {unitCost: p.newCost, costWas: p.oldCost, costFixedAt: at, costFixedBy: S.email}},
+          {col:'products', id: pid, data: {cost: p.newCost, editedAt: at}}];
+        // a sale's lines are one list: rewrite it with the corrected costs (deliveries refer to lines by position, which stays)
+        const bySale = {};
+        for (const x of p.sales) if (!st.off[x.id + ':' + x.idx]) (bySale[x.id] = bySale[x.id] || []).push(x);
+        for (const [sid, xs] of Object.entries(bySale)){
+          const items = (S.sales[sid].items || []).map(i => ({...i}));
+          for (const x of xs) items[x.idx] = {...items[x.idx], cost: x.newCost, costWas: items[x.idx].costWas ?? x.oldCost, costFixedAt: at, costFixedBy: S.email};
+          ops.push({col:'sales', id: sid, data: {items, editedAt: at}});
+        }
+        const n = Object.keys(bySale).length;
+        if (await write(ops, `Cost corrected${n ? ` and ${n} sale${n > 1 ? 's' : ''} updated` : ''}`)) m.close();
+      }
+    },
+    ins: { tick: el => { const k = el.dataset.k; if (el.checked) delete st.off[k]; else st.off[k] = true; m.render(); } }
+  });
 }
 
 /* ----- stock adjustment ----- */
