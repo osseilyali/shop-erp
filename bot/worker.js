@@ -18,14 +18,14 @@ import { understandWithClaude } from './claude.js';
 import { answer, words, esc, rtlSafe } from './answers.js';
 import { incomingDoc, attachTargets, attachWrites, recordName, docRequest, dwords, DOC_TOOLS } from './documents.js';
 import { invoicePdf, deliveryPdf } from './docs.js';
-import { briefFacts, plainBrief, aiBrief } from './brief.js';
+import { briefFacts, plainBrief, aiBrief, renderBrief } from './brief.js';
 
 const MAX_VOICE_SECONDS = 180;
 const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undone, for this long
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-04 · 17';
+const BOT_VERSION = '2026-12-04 · 18';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -164,9 +164,11 @@ async function handleDoc(env, chat, uid, msg, doc, cols, origin){
 // The daily brief: the business developer's view of the day, week and month, with actions (AI), or the plain facts.
 async function makeBrief(env, cols){
   const S = asState(cols), core = makeCore(S), D = core.derive(), f = briefFacts(S, D, core, todayStr());
-  let text = null;
-  try { text = await aiBrief(env, f); } catch (e){ console.error(e); }
-  return text || plainBrief(f, 'ar') + '\n<i>' + '(الاقتراحات بدون AI اليوم)' + '</i>';
+  const errs = [];
+  let w = null;
+  try { w = await aiBrief(env, f, e => errs.push(e)); } catch (e){ errs.push(e.message); }
+  if (errs.length) await mergeDoc(env, 'config', 'bot', {lastBriefError: {at: new Date().toISOString(), message: errs.join(' | ').slice(0, 500)}}, [['lastBriefError']]).catch(() => {});
+  return w ? renderBrief(f, w, 'ar') : plainBrief(f, 'ar');
 }
 // 17:30 in Conakry (GMT, the Worker's clock): to everyone who has access, once a day
 export async function sendBriefs(env){
@@ -437,6 +439,7 @@ async function setup(url, env){
     const c = await loadRecords(env, {force: true}), bot = (c.config || {}).bot || {};
     checks.firestore = `ok: ${Object.values(c.products || {}).filter(x => x && !x.deleted).length} products, ${Object.values(c.sales || {}).filter(x => x && !x.deleted).length} sales, ${Object.keys(bot.users || {}).length} people with access`;
     if (bot.lastError) checks.last_bot_error = `${bot.lastError.at}: ${bot.lastError.message}`;
+    if (bot.lastBriefError) checks.last_brief_error = `${bot.lastBriefError.at}: ${bot.lastBriefError.message}`;
   } catch (e){ checks.firestore = 'error: ' + e.message; }
   try { const r = await understandAny(env, {settings: {}, products: {}, customers: {}, suppliers: {}, accounts: {}}, {text: 'قدّيش بعنا اليوم؟'}); checks.understanding = `ok: ${r.model} understood "${r.name}"`; }
   catch (e){ checks.understanding = 'error: ' + e.message; }

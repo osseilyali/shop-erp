@@ -67,56 +67,94 @@ export function briefFacts(S, D, core, today){
   };
 }
 
+// Short amounts (9.05M, 434M, 850K): easy to read in a brief, and never mistaken for a phone number by Telegram.
+const trim = x => x.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+export function short(n){
+  const a = Math.abs(n || 0), sg = n < 0 ? '−' : '';
+  if (a >= 1e9) return sg + trim((a / 1e9).toFixed(2)) + 'B';
+  if (a >= 1e6) return sg + trim((a / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2)) + 'M';
+  if (a >= 1e3) return sg + trim((a / 1e3).toFixed(0)) + 'K';
+  return sg + String(Math.round(a));
+}
+const arrow = v => v == null ? '' : ` ${v >= 0 ? '↑' : '↓'}${Math.abs(v)}%`;
+
 const T = {
-  ar: {title: d => `☀️ <b>ملخّص اليوم · ${d}</b>`, today: 'اليوم', week: 'الأسبوع', month: 'الشهر', vsY: 'مقابل مبارح', vsW: 'مقابل الأسبوع الماضي', vsM: 'مقابل نفس الأيام من الشهر الماضي',
-    sales: 'مبيعات', profit: 'ربح', net: 'صافي', proj: 'إذا كمّلنا هيك، الشهر بيسكّر على', actions: '🎯 <b>اقتراحات</b>', attention: '⚠️ <b>انتبه</b>', noSale: 'ما في مبيعات اليوم.',
-    collect: (n, a) => `اتصل بـ ${n} يدفع (عليه ${a})`, reorder: (n, q) => `اطلب ${n}: خلص وانباع منو ${q} بآخر 30 يوم`, sleep: (n, v) => `${n} واقف بالمخزن (${v} GNF): اعمل عرض أو حطّو قدّام`, margin: (n, m) => `راجع سعر ${n}: الربح ${m}% بس`, check: 'صحّح البنود اللي بلا كلفة أو بخسارة (Reports ← اليوم)', fallback: '(الاقتراحات بدون AI اليوم)'},
-  fr: {title: d => `☀️ <b>Le point du jour · ${d}</b>`, today: 'Aujourd’hui', week: 'Semaine', month: 'Mois', vsY: 'vs hier', vsW: 'vs semaine passée', vsM: 'vs mêmes jours du mois passé',
-    sales: 'ventes', profit: 'bénéfice', net: 'net', proj: 'À ce rythme, le mois finira à', actions: '🎯 <b>Actions</b>', attention: '⚠️ <b>Attention</b>', noSale: 'Aucune vente aujourd’hui.',
-    collect: (n, a) => `Appeler ${n} pour encaisser (${a})`, reorder: (n, q) => `Recommander ${n} : en rupture, ${q} vendus en 30 jours`, sleep: (n, v) => `${n} dort en stock (${v} GNF) : promo ou mise en avant`, margin: (n, m) => `Revoir le prix de ${n} : marge ${m} %`, check: 'Corriger les lignes sans coût ou à perte (Reports → aujourd’hui)', fallback: '(suggestions sans IA aujourd’hui)'}
+  ar: {title: 'ملخّص اليوم', today: 'اليوم', week: 'الأسبوع', month: 'الشهر', sales: 'مبيعات', profit: 'ربح', net: 'صافي', margin: 'هامش',
+    vsY: 'عن مبارح', vsW: 'عن الأسبوع الماضي', vsM: 'عن نفس الأيام بالشهر الماضي', proj: 'إذا كمّلنا هيك، الشهر بيسكّر على', noSale: 'ما في مبيعات اليوم',
+    attention: '⚠️ انتبه', actions: '🎯 اقتراحات لبكرا', fallback: 'الاقتراحات بدون AI اليوم',
+    collect: (a, d) => `اتصل ليدفع ${a}${d ? ` (صرلو ${d} يوم)` : ''}`, reorder: q => `اطلب من جديد: خلص وانباع منو ${q} بآخر 30 يوم`, sleep: v => `واقف بالمخزن بقيمة ${v}: اعمل عرض أو حطّو قدّام`, margin_: m => `راجع السعر: الهامش ${m}% بس`, check: 'صحّح البنود اللي بلا كلفة أو بخسارة (Reports ← اليوم)'},
+  fr: {title: 'Le point du jour', today: 'Aujourd’hui', week: 'Semaine', month: 'Mois', sales: 'Ventes', profit: 'Bénéfice', net: 'Net', margin: 'marge',
+    vsY: 'vs hier', vsW: 'vs semaine passée', vsM: 'vs mêmes jours du mois passé', proj: 'À ce rythme, le mois finira à', noSale: 'Aucune vente aujourd’hui',
+    attention: '⚠️ Attention', actions: '🎯 Actions pour demain', fallback: 'suggestions sans IA aujourd’hui',
+    collect: (a, d) => `Appeler pour encaisser ${a}${d ? ` (${d} jours)` : ''}`, reorder: q => `Recommander : en rupture, ${q} vendus en 30 jours`, sleep: v => `Dort en stock (${v}) : promo ou mise en avant`, margin_: m => `Revoir le prix : marge ${m} %`, check: 'Corriger les lignes sans coût ou à perte (Reports → aujourd’hui)'}
 };
 T.en = T.fr;
-const arrow = v => v == null ? '' : ` (${v >= 0 ? '↑' : '↓'}${Math.abs(v)}%)`;
 
-// the brief without the AI: the facts, and simple rule-based actions
+/* Layout. Telegram lays each line out on its own: a line that mixes Arabic words with Latin names and numbers in
+   the middle comes out scrambled. So every line here is either Arabic with numbers at the end, or only Latin names
+   (on its own line, under the Arabic text it belongs to). */
+const nameLine = names => (names || []).filter(Boolean).length ? `      ${(names || []).filter(Boolean).map(esc).join(' · ')}` : '';
+function numbers(f, t, wd){
+  const out = [`☀️ <b>${t.title}</b> · ${+f.date.slice(8)}/${+f.date.slice(5, 7)}`, '']; // digits only: a French day name would mix into the Arabic line
+  out.push(`<b>${t.today}</b>`);
+  if (f.today.invoices){
+    out.push(`${t.sales}: <b>${short(f.today.sales)}</b>${f.yesterday.sales ? `${arrow(pc(f.today.sales, f.yesterday.sales))} ${t.vsY}` : ''}`);
+    out.push(`${t.profit}: <b>${short(f.today.gross)}</b> · ${t.margin} ${f.today.margin}%`, `${t.net}: ${short(f.today.net)}`);
+  } else out.push(t.noSale);
+  out.push('', `<b>${t.week}</b>`, `${t.sales}: <b>${short(f.week.sales)}</b>${f.lastWeekSameDays.sales ? `${arrow(pc(f.week.sales, f.lastWeekSameDays.sales))} ${t.vsW}` : ''}`, `${t.profit}: ${short(f.week.gross)}`);
+  out.push('', `<b>${t.month}</b>`, `${t.sales}: <b>${short(f.monthToDate.sales)}</b>${f.lastMonthSameDays.sales ? `${arrow(pc(f.monthToDate.sales, f.lastMonthSameDays.sales))} ${t.vsM}` : ''}`, `${t.profit}: ${short(f.monthToDate.gross)} · ${t.margin} ${f.monthToDate.margin}%`, `${t.proj}: <b>${short(f.monthProjection)}</b>`);
+  return out;
+}
+const items = list => list.flatMap((x, i) => [`${i + 1}. ${esc(x.ar)}`, nameLine(x.names)].filter(Boolean));
+
+// the brief without the AI: the numbers, and simple rule-based actions
 export function plainBrief(f, lang = 'ar'){
-  const t = T[lang] || T.ar, wd = words(lang), out = [t.title(`${wd.days[(f.weekday + 1) % 7]} ${+f.date.slice(8)}/${+f.date.slice(5, 7)}`)];
-  out.push(f.today.invoices ? `<b>${t.today}</b>: ${t.sales} ${g(f.today.sales)}${arrow(pc(f.today.sales, f.yesterday.sales))} · ${t.profit} ${g(f.today.gross)} (${f.today.margin}%) · ${t.net} ${g(f.today.net)}` : `<b>${t.today}</b>: ${t.noSale}`);
-  out.push(`<b>${t.week}</b>: ${t.sales} ${g(f.week.sales)}${arrow(pc(f.week.sales, f.lastWeekSameDays.sales))} · ${t.profit} ${g(f.week.gross)}`);
-  out.push(`<b>${t.month}</b>: ${t.sales} ${g(f.monthToDate.sales)}${arrow(pc(f.monthToDate.sales, f.lastMonthSameDays.sales))} · ${t.profit} ${g(f.monthToDate.gross)} · ${t.proj} ${g(f.monthProjection)}`);
-  const acts = [];
-  if (f.todayChecks.length) acts.push(t.check);
-  for (const d of f.overdueOver30.slice(0, 2)) acts.push(t.collect(esc(d.name), g(d.owes)));
-  for (const p of f.soldOut.filter(p => !p.transit).slice(0, 2)) acts.push(t.reorder(esc(p.name), p.sold30));
-  for (const p of f.sleeping.slice(0, 1)) acts.push(t.sleep(esc(p.name), g(p.value)));
-  for (const p of f.lowMargin.slice(0, 1)) acts.push(t.margin(esc(p.name), p.margin));
-  if (acts.length) out.push('', t.actions, ...acts.slice(0, 5).map((a, i) => `${i + 1}. ${a}`));
+  const t = T[lang] || T.ar, wd = words(lang), out = numbers(f, t, wd), acts = [];
+  if (f.todayChecks.length) acts.push({ar: t.check});
+  for (const d of f.overdueOver30.slice(0, 2)) acts.push({ar: t.collect(short(d.owes), d.days), names: [d.name]});
+  for (const p of f.soldOut.filter(p => !p.transit).slice(0, 2)) acts.push({ar: t.reorder(p.sold30), names: [p.name]});
+  for (const p of f.sleeping.slice(0, 1)) acts.push({ar: t.sleep(short(p.value)), names: [p.name]});
+  for (const p of f.lowMargin.slice(0, 1)) acts.push({ar: t.margin_(p.margin), names: [p.name]});
+  if (acts.length) out.push('', `<b>${t.actions}</b>`, ...items(acts.slice(0, 5)));
+  out.push('', `<i>${t.fallback}</i>`);
   return out.join('\n');
 }
 
-const SYSTEM = `You are the business developer of OSSEILY GROUP, an appliance and plumbing shop in Madina, Conakry (Guinea). Every day at closing time you brief the owner on Telegram.
-Write in Lebanese Arabic, but write product names, customer names and every number in Latin letters and digits, with French words for technical terms (facture, stock, marge, crédit…). Amounts in GNF with spaces between thousands (e.g. 6 775 000).
-Use ONLY the facts given in JSON. Never invent a number, a product or a customer. If a comparison is missing (no data), skip it.
-Format (Telegram HTML: only <b> and <i>, no markdown, no tables), at most about 18 short lines:
-1. A title line: ☀️ <b>ملخّص اليوم · day date</b>
-2. Today: sales, profit and margin, net, compared with yesterday and with the same day last week; one short line on what stands out.
-3. Week and month to date, compared with last week / the same days last month, and the month-end projection.
-4. ⚠️ <b>انتبه</b> — only if there is something: lines to check today (no cost / loss), voided invoices, overdue customers, best sellers that are sold out, deliveries waiting.
-5. 🎯 <b>اقتراحات</b> — 3 to 5 concrete, numbered actions for tomorrow, each tied to a fact (who to call to collect and how much, what to reorder, what sleeping stock to push with a promotion, which price to review because the margin is low, how to grow a best seller). Think like a business developer: protect cash, grow profit, not just sales.
-Be direct and warm, no greetings paragraph, no closing paragraph.`;
+// the AI writes the words (what stands out, what to watch, what to do); the numbers and the layout stay ours
+const SYSTEM = `You are the business developer of OSSEILY GROUP, an appliance and plumbing shop in Madina, Conakry (Guinea). Every day at closing time you brief the owner. You receive the day's facts as JSON, computed from the shop's ERP.
+Answer by calling write_brief. Write every "ar" text in Lebanese Arabic, short (one line). Do NOT put product names, customer names or any Latin words inside "ar": put those names in "names" instead (exactly as given in the facts). Numbers inside "ar" are allowed as digits, written short: 9.05M, 850K.
+Use ONLY the facts. Never invent a number, a product or a customer. Think like a business developer: protect cash, grow profit (not just sales), push sleeping stock, reorder what sells, collect old debts, fix wrong costs.
+- headline: one sentence on what stands out today (in Arabic, no names).
+- attention: 0 to 4 points that need attention (lines without cost or at a loss, voided invoices, overdue customers, best sellers sold out, deliveries waiting). Empty if nothing.
+- actions: 3 to 5 concrete actions for tomorrow, each tied to a fact (who to call and how much, what to reorder, which stock to promote, which price to review, how to grow a best seller).`;
+const TOOL = {name: 'write_brief', description: 'The words of the daily brief.', input_schema: {type: 'object', properties: {
+  headline: {type: 'string', description: 'One short sentence in Lebanese Arabic, no Latin names.'},
+  attention: {type: 'array', items: {type: 'object', properties: {ar: {type: 'string'}, names: {type: 'array', items: {type: 'string'}}}, required: ['ar']}},
+  actions: {type: 'array', items: {type: 'object', properties: {ar: {type: 'string'}, names: {type: 'array', items: {type: 'string'}}}, required: ['ar']}}
+}, required: ['headline', 'actions']}};
 
-export async function aiBrief(env, facts){
-  if (!env.ANTHROPIC_API_KEY) return null;
+export async function aiBrief(env, facts, onError = () => {}){
+  if (!env.ANTHROPIC_API_KEY){ onError('ANTHROPIC_API_KEY is not set'); return null; }
   const models = [...new Set(['claude-sonnet-5-5', ...claudeModels(env)])];
   for (const model of models){
-    const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
-      body: JSON.stringify({model, max_tokens: 1200, system: SYSTEM, messages: [{role: 'user', content: 'Facts of the day (JSON):\n' + JSON.stringify(facts)}]})}).catch(() => null);
-    const j = r && await r.json().catch(() => null);
-    if (r && r.ok){
-      const text = ((j && j.content) || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
-      // only <b> and <i> are kept, everything else is escaped, so Telegram never rejects the message
-      if (text) return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&lt;(\/?)(b|i)&gt;/g, '<$1$2>');
-    }
+    let r, j;
+    try {
+      r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
+        body: JSON.stringify({model, max_tokens: 1200, system: SYSTEM, tools: [TOOL], tool_choice: {type: 'tool', name: 'write_brief'}, messages: [{role: 'user', content: 'Facts of the day (JSON):\n' + JSON.stringify(facts)}]})});
+      j = await r.json().catch(() => null);
+    } catch (e){ onError(`${model}: ${e.message}`); continue; }
+    if (!r.ok){ onError(`${model} ${r.status}: ${(j && j.error && j.error.message) || ''}`.slice(0, 300)); continue; }
+    const use = ((j && j.content) || []).find(b => b.type === 'tool_use');
+    if (use && use.input && Array.isArray(use.input.actions)) return use.input;
+    onError(`${model}: no brief in the answer`);
   }
   return null;
+}
+export function renderBrief(f, words_, lang = 'ar'){
+  const t = T[lang] || T.ar, wd = words(lang), out = numbers(f, t, wd);
+  if (words_.headline) out.splice(2, 0, esc(words_.headline), '');
+  const att = (words_.attention || []).filter(x => x && x.ar).slice(0, 4), act = (words_.actions || []).filter(x => x && x.ar).slice(0, 5);
+  if (att.length) out.push('', `<b>${t.attention}</b>`, ...items(att));
+  if (act.length) out.push('', `<b>${t.actions}</b>`, ...items(act));
+  return out.join('\n');
 }
