@@ -163,6 +163,7 @@ export const TOOLS = [
     date: S_('YYYY-MM-DD if not today.'), note: S_('Optional note.')
   }),
   fn('record_request', 'He wants to record or change something the bot cannot do by voice yet: editing or cancelling an old invoice, a customer return, deleting something…', {what: S_('What he wanted to record, in a few words.')}),
+  fn('business_brief', 'He wants the business view with advice: how the business is going and what to do ("شو رأيك بالشغل؟", "اعطيني ملخّص واقتراحات", "comment va le business", "que dois-je faire").'),
   fn('send_invoice', 'He wants an INVOICE as a PDF / to send to a customer ("ابعتلي facture…", "envoie-moi la facture de…").', {
     invoice_no: S_('Invoice number if he said one (e.g. "V-000012" or "12").'), customer_id: S_('Id from the CUSTOMERS list.'), customer_name: S_('The customer name he said, Latin letters.')
   }),

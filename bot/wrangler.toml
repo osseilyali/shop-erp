@@ -7,3 +7,7 @@ keep_vars = true
 
 [observability]
 enabled = true
+
+# The daily brief at 16:30 in Conakry (Guinea is on GMT, no summer time).
+[triggers]
+crons = ["30 16 * * *"]
