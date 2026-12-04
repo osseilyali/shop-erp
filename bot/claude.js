@@ -64,22 +64,26 @@ const toJsonSchema = s => {
 export const CLAUDE_TOOLS = TOOLS.map(t => ({name: t.name, description: t.description, input_schema: toJsonSchema(t.parameters)}));
 export const claudeModels = env => [...new Set([env.CLAUDE_MODEL || 'claude-haiku-5-5', 'claude-sonnet-5-5'])];
 
+// models that refused a forced tool choice (learned at the first refusal, kept while the Worker runs)
+export const FREE_CHOICE = new Set();
 export async function claudeUnderstand(env, S, message){
   if (!env.ANTHROPIC_API_KEY) throw new AIError('ANTHROPIC_API_KEY is not set', 401, 'claude');
-  const body = model => JSON.stringify({
-    model, max_tokens: 600, // no `temperature`: current Claude models refuse it; tool_choice keeps the answer to one tool
+  // tool_choice "any" keeps the answer to one tool; models that refuse a forced choice get "auto" (they are told to call one)
+  const body = (model, free) => JSON.stringify({
+    model, max_tokens: 600, // no `temperature`: current Claude models refuse it
     system: [{type: 'text', text: systemPrompt(S), cache_control: {type: 'ephemeral'}}],
-    tools: CLAUDE_TOOLS, tool_choice: {type: 'any'},
-    messages: [{role: 'user', content: message}]
+    tools: CLAUDE_TOOLS, tool_choice: {type: free ? 'auto' : 'any'},
+    messages: [{role: 'user', content: free ? message + '\n\n(Answer by calling exactly one of the tools.)' : message}]
   });
   let last = null;
   const models = claudeModels(env);
   for (const [n, model] of [...models, models[0]].entries()){
     if (n === models.length) await wait(1500);
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'}, body: body(model)
+    const call = free => fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'}, body: body(model, free)
     });
-    const j = await res.json().catch(() => null);
+    let res = await call(FREE_CHOICE.has(model)), j = await res.json().catch(() => null);
+    if (res.status === 400 && /tool_choice/i.test((j && j.error && j.error.message) || '') && !FREE_CHOICE.has(model)){ FREE_CHOICE.add(model); res = await call(true); j = await res.json().catch(() => null); }
     if (res.ok){
       const use = ((j && j.content) || []).find(b => b.type === 'tool_use');
       return use ? {name: use.name, args: use.input || {}, model} : {name: 'unclear', args: {lang: 'ar', heard: ''}, model};

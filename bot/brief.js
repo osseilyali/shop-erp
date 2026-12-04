@@ -3,7 +3,7 @@
 // computed here (it adds no number of its own). Without the AI, the same facts go out with simple suggestions.
 import { sum, invNoS } from '../core.js';
 import { esc, words } from './answers.js';
-import { claudeModels } from './claude.js';
+import { claudeModels, FREE_CHOICE } from './claude.js';
 
 const DAY = 86400000;
 const iso = t => new Date(t).toISOString().slice(0, 10);
@@ -141,9 +141,11 @@ export async function aiBrief(env, facts, onError = () => {}){
   if (!env.ANTHROPIC_API_KEY){ onError('ANTHROPIC_API_KEY is not set'); return null; }
   const models = [...new Set(['claude-sonnet-5-5', ...claudeModels(env)])];
   const ask = async (model, messages) => {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
-      body: JSON.stringify({model, max_tokens: 1200, system: SYSTEM, tools: [TOOL], tool_choice: {type: 'tool', name: 'write_brief'}, messages})});
-    const j = await r.json().catch(() => null);
+    // a forced tool call where the model accepts it; otherwise "auto" with the instruction to call write_brief
+    const call = free => fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01'},
+      body: JSON.stringify({model, max_tokens: 1500, system: SYSTEM + (free ? '\nAlways answer by calling write_brief.' : ''), tools: [TOOL], tool_choice: free ? {type: 'auto'} : {type: 'tool', name: 'write_brief'}, messages})});
+    let r = await call(FREE_CHOICE.has(model)), j = await r.json().catch(() => null);
+    if (r.status === 400 && /tool_choice/i.test((j && j.error && j.error.message) || '') && !FREE_CHOICE.has(model)){ FREE_CHOICE.add(model); r = await call(true); j = await r.json().catch(() => null); }
     if (!r.ok) throw new Error(`${model} ${r.status}: ${(j && j.error && j.error.message) || ''}`.slice(0, 300));
     const use = ((j && j.content) || []).find(b => b.type === 'tool_use');
     if (!use || !use.input || !Array.isArray(use.input.actions)) throw new Error(`${model}: no brief in the answer`);
