@@ -1,4 +1,4 @@
-// The daily brief at closing time (16:30 in Conakry): the numbers of the day, the week and the month, what
+// The daily brief at closing time (17:30 in Conakry): the numbers of the day, the week and the month, what
 // needs attention, and a few actions — written by the AI acting as the shop's business developer, from facts
 // computed here (it adds no number of its own). Without the AI, the same facts go out with simple suggestions.
 import { sum, invNoS } from '../core.js';

@@ -25,7 +25,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-04 · 16';
+const BOT_VERSION = '2026-12-04 · 17';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -51,7 +51,7 @@ const HELP = {
 • «زيد منتج جديد: مكيّف Hisense بـ 4 ملايين ونص، عنّا 3» أو «غيّر سعر Frigo LG لـ 3 ملايين»
 • «عدّيت الحنفيات، في 40» أو «انكسر برّاد Samsung»
 📊 «تقرير اليوم بالتفصيل»: كل فاتورة وربحها والبنود اللي لازم تتشيّك.
-☀️ كل يوم الساعة 16:30 (توقيت كوناكري) بيوصلك ملخّص اليوم والأسبوع والشهر مع اقتراحات. بأي وقت: /brief أو «شو رأيك بالشغل؟»
+☀️ كل يوم الساعة 17:30 (توقيت كوناكري) بيوصلك ملخّص اليوم والأسبوع والشهر مع اقتراحات. بأي وقت: /brief أو «شو رأيك بالشغل؟»
 📎 ابعت صورة أو PDF (وصل، facture مورّد…) وبحطّها على الـ facture أو الشراء. «ابعتلي facture كريم» أو «bon de livraison كريم» بيوصلك PDF تبعتو عالواتساب.
 قبل ما سجّل شي بفرجيك ياه وبتكبس ✅. بدك تغيّر شي قبل ✅؟ قلّي، مثلاً «خلّي السعر 4 مليون» أو «الغيها».`,
   fr: `Bonjour 👋 Je suis l’assistant de la boutique. Envoyez-moi un message vocal ou écrit, par exemple :
@@ -71,7 +71,7 @@ Et vous pouvez enregistrer :
 • « Nouveau produit : climatiseur Hisense à 4,5 millions, on en a 3 » ou « Le frigo LG passe à 3 millions »
 • « J’ai compté les robinets, il y en a 40 » ou « Un frigo Samsung est cassé »
 📊 « Le rapport du jour en détail » : chaque facture, son bénéfice et les lignes à vérifier.
-☀️ Chaque jour à 16 h 30 (heure de Conakry), le point du jour, de la semaine et du mois, avec des actions. À tout moment : /brief
+☀️ Chaque jour à 17 h 30 (heure de Conakry), le point du jour, de la semaine et du mois, avec des actions. À tout moment : /brief
 📎 Envoyez une photo ou un PDF (reçu, facture fournisseur…) : je le range avec la facture ou l’achat. « Envoie-moi la facture de Karim » ou « le bon de livraison » : vous recevez le PDF à transférer sur WhatsApp.
 Avant d’enregistrer, je vous montre tout et vous appuyez sur ✅. Une correction avant ✅ ? Dites-la, par ex. « mets le prix à 4 millions » ou « annule ».`
 };
@@ -168,7 +168,7 @@ async function makeBrief(env, cols){
   try { text = await aiBrief(env, f); } catch (e){ console.error(e); }
   return text || plainBrief(f, 'ar') + '\n<i>' + '(الاقتراحات بدون AI اليوم)' + '</i>';
 }
-// 16:30 in Conakry (GMT, the Worker's clock): to everyone who has access, once a day
+// 17:30 in Conakry (GMT, the Worker's clock): to everyone who has access, once a day
 export async function sendBriefs(env){
   const cols = await loadRecords(env, {force: true}), bot = (cols.config || {}).bot || {}, today = todayStr();
   if (bot.briefSent === today) return 'already sent';
