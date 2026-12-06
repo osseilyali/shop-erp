@@ -17,7 +17,7 @@ const ADJ_REASONS = ['Opening stock','Stock count correction','Damaged or lost',
 const DEFAULT_CATS = ['Appliances','Plumbing'];
 const ROUTES = ['home','sell','sales','stock','purchases','customers','suppliers','expenses','reports','money','shop','team'];
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const APP_VERSION = '2026-12-04 · 25';
+const APP_VERSION = '2026-12-06 · 26';
 const ACC_TYPES = {cash:'Cash', safe:'Safe', mobile:'Mobile money', bank:'Bank'};
 const DEFAULT_ACCOUNTS = [
   {id:'cash', name:'Cash box', type:'cash', currency:'GNF'},
@@ -1243,7 +1243,7 @@ function cashCountModal(accId){
 
 VIEWS.team = function(){
   const t = UI.team;
-  const members = Object.entries(S.members).sort((a, b) => (a[1].role === 'owner' ? -1 : 0) - (b[1].role === 'owner' ? -1 : 0) || String(a[0]).localeCompare(String(b[0])));
+  const members = Object.entries(S.members).sort((a, b) => (OWNERS.includes(a[0]) ? -1 : 0) - (OWNERS.includes(b[0]) ? -1 : 0) || String(a[0]).localeCompare(String(b[0])));
   const used = usedCodes();
   const nextCode = LETTERS.find(l => !used.has(l)) || '';
   const link = location.origin + location.pathname;
@@ -1253,7 +1253,7 @@ VIEWS.team = function(){
     <div class="field"><label for="tm-name">Name</label><input id="tm-name" class="inp" value="${esc(t.name)}" data-bind="team.name" placeholder="Shown on sales and reports"></div>
     <div class="field"><label for="tm-code">Invoice letter</label><input id="tm-code" class="inp" maxlength="2" value="${esc(t.code)}" data-bind="team.code" placeholder="${esc(nextCode)}"><span class="hint">Their invoices are numbered F-${esc((t.code || nextCode || 'B').toUpperCase())}-00001, so two phones offline never clash</span></div>
   </div><div><button type="button" class="btn primary" data-act="addMember">${ic('plus')}Add to team</button></div></div></section>
-  <section class="panel"><div class="panel-h"><h2>People with access</h2></div>${members.length ? `<div class="list">${members.map(([e, m]) => `<button type="button" class="li" data-act="editMember" data-id="${esc(e)}"><span class="nm"><b>${esc(m.name || e.split('@')[0])}</b><span class="sub">${esc(e)}</span></span><span class="amt"><span class="pill ${m.active === false ? 'bad' : m.role === 'owner' ? 'accent' : 'good'}">${m.active === false ? 'Removed' : m.role === 'owner' ? 'Owner' : 'Staff'}</span><br><span class="sub mono">Invoices ${esc((m.code || 'A').toUpperCase())}</span></span></button>`).join('')}</div>` : emptyBox('Only you so far', 'Add the people who sell or buy for the shop.')}</section>
+  <section class="panel"><div class="panel-h"><h2>People with access</h2></div>${members.length ? `<div class="list">${members.map(([e, m]) => `<button type="button" class="li" data-act="editMember" data-id="${esc(e)}"><span class="nm"><b>${esc(m.name || e.split('@')[0])}</b><span class="sub">${esc(e)}</span></span><span class="amt"><span class="pill ${m.active === false ? 'bad' : OWNERS.includes(e) ? 'accent' : 'good'}">${m.active === false ? 'Removed' : OWNERS.includes(e) ? 'Owner' : 'Staff'}</span><br><span class="sub mono">Invoices ${esc((m.code || 'A').toUpperCase())}</span></span></button>`).join('')}</div>` : emptyBox('Only you so far', 'Add the people who sell or buy for the shop.')}</section>
   <section class="panel"><div class="panel-h"><h2>How staff get in</h2></div><div class="panel-b stack">
     <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"><li>Add their email above.</li><li>Send them the app link: <b class="mono" style="overflow-wrap:anywhere">${esc(link)}</b> <button type="button" class="btn ghost sm" data-act="copyLink">${ic('copy')}Copy</button></li><li>They open it and tap <b>Continue with Google</b>, or create an account with that same email and confirm the link we email them.</li><li>On their phone, they can add it to the home screen to open it like an app.</li></ol>
   </div></section>`;
@@ -2225,7 +2225,8 @@ function invoiceModal(saleId){
 function memberModal(email){
   const src = S.members[email] || {};
   const st = {name: src.name || '', code: (src.code || '').toUpperCase(), active: src.active !== false, confirm:false};
-  const isOwnerRow = src.role === 'owner' || OWNERS.includes(email);
+  // owners are only the emails in config.js: a former owner can be removed, and added back later as staff
+  const isOwnerRow = OWNERS.includes(email);
   const m = openModal({
     state: st, title: () => src.name || email,
     body: () => `<p class="sub">${esc(email)}</p><div class="form">
@@ -2243,7 +2244,7 @@ function memberModal(email){
       },
       askRemove: () => { st.confirm = true; m.render(); }, confirmNo: () => { st.confirm = false; m.render(); },
       remove: async () => { if (await write([{col:'members', id:email, data:{active:false, removedAt: nowIso()}}], 'Access removed')) m.close(); },
-      restore: async () => { if (await write([{col:'members', id:email, data:{active:true}}], 'Access restored')) m.close(); }
+      restore: async () => { if (await write([{col:'members', id:email, data:{active:true, role: OWNERS.includes(email) ? 'owner' : 'staff'}}], 'Access restored')) m.close(); }
     }
   });
 }
@@ -2362,7 +2363,7 @@ const ACT = {
     if (!/^[A-Z]{1,2}$/.test(code)) return toast('Use one or two letters for the invoice series.');
     const ex = S.members[email];
     if (used.has(code)) return toast(`Letter ${code} is already used by someone else.`);
-    if (await write([{col:'members', id:email, data:{email, name: t.name.trim(), code, role: (ex && ex.role === 'owner') || OWNERS.includes(email) ? 'owner' : 'staff', active:true, addedAt: (ex && ex.addedAt) || nowIso()}}], `${email} can now sign in`)){ UI.team = {email:'', name:'', code:''}; renderView(); }
+    if (await write([{col:'members', id:email, data:{email, name: t.name.trim(), code, role: OWNERS.includes(email) ? 'owner' : 'staff', active:true, addedAt: (ex && ex.addedAt) || nowIso()}}], `${email} can now sign in`)){ UI.team = {email:'', name:'', code:''}; renderView(); }
   },
   cartAdd: el => {
     const id = el.dataset.id, p = S.products[id]; if (!p) return;

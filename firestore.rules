@@ -11,7 +11,7 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
     function myEmail() { return request.auth.token.email.lower(); }
-    function isOwner() { return signedIn() && myEmail() in ['osseilyali@gmail.com', 'mansour.s.samer@gmail.com']; }
+    function isOwner() { return signedIn() && myEmail() in ['osseilyali@gmail.com']; }
     function memberDoc() { return /databases/$(database)/documents/members/$(myEmail()); }
     // The owner, or someone the owner added in Team who hasn't been removed.
     function isMember() {

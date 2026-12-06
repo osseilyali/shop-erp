@@ -15,4 +15,4 @@ export const firebaseConfig = {
   appId: "1:940300258452:web:afe73f4bf831c1bbe0f881"
 };
 
-export const ownerEmails = ["osseilyali@gmail.com", "mansour.s.samer@gmail.com"];
+export const ownerEmails = ["osseilyali@gmail.com"];

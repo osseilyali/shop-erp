@@ -10,7 +10,7 @@
 //   optional: CLAUDE_MODEL, OPENAI_TRANSCRIBE_MODEL, AI_PROVIDER ("claude" or "gemini"),
 //             GEMINI_API_KEY and GEMINI_MODEL (Google instead of Claude + OpenAI), ALLOWED_USERS
 import { makeCore, todayStr } from '../core.js';
-import { loadRecords, asState, mergeDoc, getDoc, commit, Conflict } from './firestore.js';
+import { loadRecords, asState, mergeDoc, getDoc, commit, Conflict, resetMirror } from './firestore.js';
 import { makeDraft, buildWrites, undoWrites, rwords, applyChoice } from './record.js';
 import { keyOf, hasOwnWords } from './match.js';
 import { understand as geminiUnderstand, RECORDS } from './gemini.js';
@@ -25,7 +25,7 @@ const CONFIRM_MINUTES = 30; // a card can be confirmed, and a saved record undon
 const BUSY = new Set([408, 429, 500, 502, 503, 504, 529]);
 export const providerOf = env => String(env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'claude' : 'gemini')).toLowerCase();
 const understandAny = (env, S, input) => providerOf(env) === 'gemini' ? geminiUnderstand(env, S, input) : understandWithClaude(env, S, input);
-const BOT_VERSION = '2026-12-04 · 21';
+const BOT_VERSION = '2026-12-06 · 22';
 
 async function tg(env, method, body){
   const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body || {})});
@@ -161,6 +161,12 @@ async function handleDoc(env, chat, uid, msg, doc, cols, origin){
   return send(env, chat, t.attachTo, {...replyTo, reply_markup: {inline_keyboard: choiceButtons(id, ask, lang)}});
 }
 
+const LEAVE = {
+  ask: 'بدّك تشيل وصولك للبوت؟ ما بقى فيك تسأل أو تسجّل، وما بيوصلك الملخّص اليومي. بترجع بس بكود الربط.\nRetirer votre accès au bot ? Vous pourrez revenir avec le code.',
+  yes: '✅ إيه، شيلني', no: 'لا، خلّيني', done: '✅ انشال وصولك للبوت. للرجعة: <code>/start CODE</code>\nAccès retiré.', kept: 'تمام، وصولك باقي.',
+  envStill: '⚠️ انشال من القائمة، بس رقمك مكتوب كمان بإعداد ALLOWED_USERS بـ Cloudflare، لازم ينشال من هونيك.'
+};
+
 // The daily brief: the business developer's view of the day, week and month, with actions (AI), or the plain facts.
 async function makeBrief(env, cols){
   const S = asState(cols), core = makeCore(S), D = core.derive(), f = briefFacts(S, D, core, todayStr());
@@ -199,6 +205,7 @@ export async function handle(update, env, origin = ''){
   }
   if (!isUser(cols, env, uid)) return send(env, chat, LOCKED);
   if (/^\/help\b/i.test(text)) return send(env, chat, HELP.ar + '\n\n' + HELP.fr);
+  if (/^\/leave\b/i.test(text)){ await ensureButtons(env, origin); return send(env, chat, LEAVE.ask, {reply_markup: {inline_keyboard: [[{text: LEAVE.yes, callback_data: 'leave:yes'}, {text: LEAVE.no, callback_data: 'leave:no'}]]}}); }
   if (/^\/brief\b/i.test(text)){ tg(env, 'sendChatAction', {chat_id: chat, action: 'typing'}); return send(env, chat, await makeBrief(env, cols)); }
   const doc = incomingDoc(msg);
   if (doc) return handleDoc(env, chat, uid, msg, doc, cols, origin);
@@ -310,6 +317,15 @@ export async function handleButton(cb, env){
   const msg = cb.message || {}, chat = msg.chat && msg.chat.id;
   let cols = await loadRecords(env);
   if (!isUser(cols, env, uid)) return answerCb(rwords('ar').notYours);
+  // /leave: the person removes their own access (they can pair again later with the code)
+  if (action === 'leave'){
+    const editMsg = text => tg(env, 'editMessageText', {chat_id: chat, message_id: msg.message_id, text, parse_mode: 'HTML', reply_markup: {inline_keyboard: []}});
+    if (id !== 'yes'){ await editMsg(LEAVE.kept); return answerCb(); }
+    await mergeDoc(env, 'config', 'bot', {users: {[uid]: {removed: true, removedAt: new Date().toISOString()}}}, [['users', uid, 'removed'], ['users', uid, 'removedAt']]);
+    resetMirror();
+    await editMsg(allowedEnv(env).includes(uid) ? LEAVE.envStill : LEAVE.done);
+    return answerCb();
+  }
   const draft = id ? await getDoc(env, 'botdrafts', id) : null;
   if (!draft) return answerCb(rwords('ar').expired);
   const d = draft.data, w = rwords(d.lang), by = 'telegram:' + uid;
